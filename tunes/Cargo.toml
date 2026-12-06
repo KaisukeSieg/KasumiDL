@@ -1,6 +1,6 @@
 [package]
 name = "kasumitunes"
-version = "1.5.13"
+version = "1.5.14"
 description = "KasumiTunes : YouTube Music, édition Béatrix & Kasumi"
 edition = "2021"
 publish = false

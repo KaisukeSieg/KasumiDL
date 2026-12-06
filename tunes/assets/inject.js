@@ -108,6 +108,21 @@
   }
   // file d'attente (liste de lecture à droite du lecteur)
   let lastQueueSig = "";
+  // miniature d'un élément de la file : YouTube Music ne charge les images que quand la liste est visible,
+  // donc on prend d'abord celle des données de l'élément, puis l'image si elle est vraiment chargée, sinon celle de la vidéo
+  function qArt(it, img) {
+    try {
+      const d = it.data || it.__data && it.__data.data || {};
+      const r = d.playlistPanelVideoRenderer || d.playlistPanelVideoWrapperRenderer && d.playlistPanelVideoWrapperRenderer.primaryRenderer && d.playlistPanelVideoWrapperRenderer.primaryRenderer.playlistPanelVideoRenderer || d;
+      const th = r.thumbnail && r.thumbnail.thumbnails;
+      if (th && th.length) { const u = th[th.length - 1].url || th[0].url; if (u) return u.startsWith("//") ? "https:" + u : u; }
+      const src = img && (img.currentSrc || img.src) || "";
+      if (src && !src.startsWith("data:")) return src;
+      const vid = r.videoId || d.videoId;
+      if (vid) return "https://i.ytimg.com/vi/" + vid + "/mqdefault.jpg";
+    } catch (e) {}
+    return "";
+  }
   function queueEls() { return Array.from(document.querySelectorAll("ytmusic-player-queue ytmusic-player-queue-item")); }
   function queue() {
     const items = queueEls().slice(0, 80).map((it) => {
@@ -116,12 +131,12 @@
         title: t ? t.textContent.trim() : "",
         artist: a ? a.textContent.trim() : "",
         dur: d ? d.textContent.trim() : "",
-        art: img ? img.src || "" : "",
+        art: qArt(it, img),
         current: it.hasAttribute("selected") || ["playing", "paused"].includes(it.getAttribute("play-button-state")),
       };
     });
     let h = 0;
-    for (const ch of items.map((x) => x.title + "\u0001" + x.artist + (x.current ? "*" : "")).join("|")) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    for (const ch of items.map((x) => x.title + "\u0001" + x.artist + (x.current ? "*" : "") + (x.art ? "#" + x.art.length : "")).join("|")) h = (h * 31 + ch.charCodeAt(0)) | 0;
     return { items, sig: items.length + ":" + h };
   }
   let lastKey = "";
