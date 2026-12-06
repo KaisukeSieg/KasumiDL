@@ -8,7 +8,7 @@
 :root{--acc:#1fb5a8;--acc-ink:#07131a;--text:#f3f4f6;--muted:#9aa3ad;--panel:rgba(16,18,22,.94)}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html,body{margin:0;height:100%;background:transparent;overflow:hidden}
-body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--text);user-select:none;padding:6px}
+body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--text);user-select:none;padding:6px;box-sizing:border-box}
 .card{position:relative;height:100%;border-radius:12px;overflow:hidden;background:var(--panel);
   border:1px solid color-mix(in srgb,var(--acc) 55%,transparent);box-shadow:0 10px 30px rgba(0,0,0,.55);display:flex;flex-direction:column}
 .bg{position:absolute;inset:-40px;background:center/cover no-repeat;filter:blur(30px) saturate(1.35);opacity:.32;transition:background-image .4s}
@@ -39,6 +39,7 @@ body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;col
 .cb{width:32px;height:34px;border:0;background:transparent;color:#e6e8eb;border-radius:9px;display:grid;place-items:center;cursor:pointer;padding:0}
 .cb:hover{background:rgba(255,255,255,.1)}
 .cb svg{width:18px;height:18px}
+.cb svg,.ib svg{pointer-events:none} /* le clic vise toujours le bouton, jamais l'icône */
 .cb.on{color:var(--acc)}
 .cb.on svg{fill:color-mix(in srgb,var(--acc) 35%,transparent)}
 .play{width:42px;height:42px;border-radius:50%;background:var(--acc);color:var(--acc-ink);margin:0 2px}
@@ -160,7 +161,8 @@ $("#shuf").onclick = () => {
   const b = $("#shuf"); b.classList.remove("spin"); void b.offsetWidth; b.classList.add("spin");
   flash("File mélangée 🔀"); cmd("shuffle");
 };
-$("#play").onclick = () => { if(T){ T.playing = !T.playing; at = Date.now(); } draw(); cmd("toggle"); };
+let playHold = 0, playWant = null;
+$("#play").onclick = () => { if(T){ T.playing = !T.playing; playWant = T.playing; playHold = Date.now() + 1500; at = Date.now(); } draw(); cmd("toggle"); };
 $("#like").onclick = () => { if(T) T.liked = T.liked === "LIKE" ? "INDIFFERENT" : "LIKE"; draw(); cmd("like"); };
 $("#dislike").onclick = () => { if(T) T.liked = T.liked === "DISLIKE" ? "INDIFFERENT" : "DISLIKE"; draw(); cmd("dislike"); };
 $("#pin").onclick = () => { if(S) S.pinned = !S.pinned; draw(); cmd("pin"); };
@@ -174,7 +176,7 @@ $("#t").onclick = () => { if(T && T.url){ navigator.clipboard.writeText(T.url).t
 let flashT = 0, flashMsg = "";
 function flash(m){ flashMsg = m; clearTimeout(flashT); flashT = setTimeout(() => { flashMsg = ""; draw(); }, 1600); draw(); }
 $("#ly").onclick = () => { if(S && S.update && S.update.state !== "downloading" && S.update.state !== "installing") cmd("update-install"); };
-$("#qbtn").onclick = () => { qOpen = !qOpen; cmd("queue", qOpen ? 1 : 0); draw(); };
+$("#qbtn").onclick = () => { qOpen = !qOpen; cmd("queue", qOpen ? 1 : 0); draw(); setTimeout(centerQueue, 80); };
 $("#bar").onclick = e => { if(!T || !T.duration) return; const r = e.currentTarget.getBoundingClientRect(); const t = (e.clientX - r.left) / r.width * T.duration; T.position = t; at = Date.now(); draw(); cmd("seek", t); };
 // volume : clic = couper / remettre, survol = curseur, molette = régler
 let volT = 0;
@@ -231,10 +233,10 @@ function draw(){
   if(S){ $("#pin").classList.toggle("on", !!S.pinned); $("#dl").hidden = !S.kasumidl; }
   $("#qbtn").classList.toggle("on", qOpen);
   $("#queue").hidden = !qOpen;
-  if(!T || !T.title){ $("#play").innerHTML = I.play; if(!$("#rep").firstChild) $("#rep").innerHTML = I.rep; return; }
+  if(!T || !T.title){ setIcon("#play", "play"); if(!$("#rep").firstChild) $("#rep").innerHTML = I.rep; return; }
   $("#t").textContent = T.title; $("#t").title = T.title + " — cliquer pour copier le lien";
   $("#a").textContent = T.artist + (T.album ? " · " + T.album : "");
-  $("#play").innerHTML = T.playing ? I.pause : I.play;
+  setIcon("#play", T.playing ? "pause" : "play");
   $("#like").classList.toggle("on", T.liked === "LIKE");
   $("#dislike").classList.toggle("on", T.liked === "DISLIKE");
   const rp = T.repeat || "NONE";
@@ -244,7 +246,7 @@ function draw(){
   $("#rep").title = "Répéter : " + (rp === "ONE" ? "ce titre" : rp === "ALL" ? "toute la file" : "désactivé");
   $("#shuf").classList.toggle("on", !!T.shuffle);
   const v = T.muted ? 0 : (T.volume ?? 100);
-  $("#vol").innerHTML = v === 0 ? I.mute : v < 50 ? I.vol1 : I.vol;
+  setIcon("#vol", v === 0 ? "mute" : v < 50 ? "vol1" : "vol");
   if(document.activeElement !== $("#volr")) $("#volr").value = v;
   $("#volv").textContent = v + "%";
   const p = pos(), pct = T.duration ? p / T.duration * 100 : 0;
@@ -265,6 +267,11 @@ function draw(){
   $("#sleepB").textContent = sl === -1 ? "fin" : sl > 0 ? (sl >= 3600 ? Math.floor(sl/3600) + "h" + String(Math.floor(sl%3600/60)).padStart(2,"0") : Math.ceil(sl/60) + "m") : "";
   $("#moon").title = sl === -1 ? "Minuteur : arrêt à la fin du titre" : sl > 0 ? `Minuteur : arrêt dans ${mmss(sl)}` : "Minuteur de sommeil";
 }
+function setIcon(sel, name){ const el = $(sel); if(el.dataset.ic !== name){ el.dataset.ic = name; el.innerHTML = I[name]; } }
+function centerQueue(){
+  const box = $("#queue"), cur = box.querySelector(".cur");
+  if(cur && !box.hidden) box.scrollTop = Math.max(0, cur.offsetTop - box.clientHeight / 2 + cur.offsetHeight / 2); // .queue est le parent positionné
+}
 function drawQueue(){
   const box = $("#queue"); box.innerHTML = "";
   const q = (T && T.queue) || [];
@@ -277,13 +284,14 @@ function drawQueue(){
     d.onclick = () => cmd("queue-play", i);
     box.appendChild(d);
   });
-  const cur = box.querySelector(".cur"); if(cur) cur.scrollIntoView({block:"center"});
+  centerQueue();
 }
 async function poll(){
   try{
     S = await (await fetch("/api/state")).json();
     // on ne repart de la position reçue que si elle a changé : entre deux mises à jour, la barre avance toute seule
     const nt = S.track, np = nt ? nt.position : 0;
+    if(nt && Date.now() < playHold && playWant !== null){ if(nt.playing === playWant) playHold = 0; else nt.playing = playWant; }
     if(!T || !nt || np !== lastPos || nt.id !== T.id || nt.playing !== T.playing){ lastPos = np; at = Date.now(); T = nt; }
     else { const keep = at; T = nt; at = keep; }
     qOpen = !!S.expanded;
@@ -294,7 +302,7 @@ async function poll(){
   }catch(e){}
 }
 document.addEventListener("keydown", e => { if(e.key === "Escape") cmd("hide-tray"); if(e.key === " "){ e.preventDefault(); $("#play").click(); } });
-poll(); setInterval(poll, 1000); setInterval(draw, 250);
+poll(); setInterval(poll, 1000); setInterval(() => { draw(); const se = document.scrollingElement; if(se && se.scrollTop) se.scrollTop = 0; }, 250);
 </script>
 </body>
 </html>
