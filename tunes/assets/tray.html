@@ -34,6 +34,11 @@ body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;col
 .bar .fl{height:100%;width:0;background:var(--acc);border-radius:4px}
 .bar .kn{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;background:#fff;transform:translate(-50%,-50%) scale(0);transition:transform .15s;box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 45%,transparent)}
 .bar:hover .kn{transform:translate(-50%,-50%) scale(1)}
+.bar{touch-action:none}
+.bar.drag .kn{transform:translate(-50%,-50%) scale(1.25);transition:transform .12s}
+.bar .tip{position:absolute;bottom:17px;transform:translateX(-50%) translateY(4px);padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.75);color:#fff;
+  font:11px Consolas,"Cascadia Mono",monospace;pointer-events:none;opacity:0;transition:opacity .12s,transform .12s;white-space:nowrap}
+.bar.drag .tip{opacity:1;transform:translateX(-50%) translateY(0)}
 .ctl{display:flex;justify-content:center}
 .pill{display:flex;align-items:center;gap:2px;background:rgba(0,0,0,.38);border-radius:14px;padding:4px 8px}
 .cb{width:32px;height:34px;border:0;background:transparent;color:#e6e8eb;border-radius:9px;display:grid;place-items:center;cursor:pointer;padding:0}
@@ -111,7 +116,7 @@ body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;col
         <button class="ib" id="set" title="Paramètres"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
       </div>
     </div>
-    <div class="prog"><span class="tm" id="cur">00:00</span><div class="bar" id="bar"><div class="tr"><div class="fl" id="fl"></div></div><div class="kn" id="kn"></div></div><span class="tm r" id="dur">00:00</span></div>
+    <div class="prog"><span class="tm" id="cur">00:00</span><div class="bar" id="bar"><div class="tr"><div class="fl" id="fl"></div></div><div class="kn" id="kn"></div><span class="tip" id="tip"></span></div><span class="tm r" id="dur">00:00</span></div>
     <div class="ctl"><div class="pill">
       <button class="cb" id="like" title="J'aime"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg></button>
       <button class="cb" id="shuf" title="Lecture aléatoire"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-7.6a4 4 0 0 1 3.3-1.7H22"/><path d="M2 6h1.972a4 4 0 0 1 3.6 2.2"/><path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"/></svg></button>
@@ -177,7 +182,47 @@ let flashT = 0, flashMsg = "";
 function flash(m){ flashMsg = m; clearTimeout(flashT); flashT = setTimeout(() => { flashMsg = ""; draw(); }, 1600); draw(); }
 $("#ly").onclick = () => { if(S && S.update && S.update.state !== "downloading" && S.update.state !== "installing") cmd("update-install"); };
 $("#qbtn").onclick = () => { qOpen = !qOpen; cmd("queue", qOpen ? 1 : 0); draw(); setTimeout(centerQueue, 80); };
-$("#bar").onclick = e => { if(!T || !T.duration) return; const r = e.currentTarget.getBoundingClientRect(); const t = (e.clientX - r.left) / r.width * T.duration; T.position = t; at = Date.now(); draw(); cmd("seek", t); };
+// ---------- barre de progression : avance en continu, glisse en douceur au clic, se fait glisser (la musique ne saute qu'au lâcher)
+const SB = { drag: false, moved: false, x0: 0, dragT: 0, glide: null, shown: 0, hold: 0 };
+function barTime(e){ const r = $("#bar").getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (T.duration || 0); }
+$("#bar").addEventListener("pointerdown", e => {
+  if(!T || !T.duration || e.button !== 0) return;
+  e.preventDefault(); $("#bar").setPointerCapture(e.pointerId);
+  SB.drag = true; SB.moved = false; SB.x0 = e.clientX; SB.dragT = barTime(e);
+});
+$("#bar").addEventListener("pointermove", e => {
+  if(!SB.drag) return;
+  if(!SB.moved && Math.abs(e.clientX - SB.x0) > 3){ SB.moved = true; $("#bar").classList.add("drag"); }
+  if(SB.moved) SB.dragT = barTime(e);
+});
+function endDrag(e, cancel){
+  if(!SB.drag) return;
+  SB.drag = false; $("#bar").classList.remove("drag");
+  if(cancel) return;
+  const t = SB.moved ? SB.dragT : barTime(e);
+  SB.glide = SB.moved ? null : { from: SB.shown, t0: performance.now() }; // simple clic : la barre glisse jusque-là
+  T.position = t; at = Date.now(); lastPos = t; SB.hold = Date.now() + 2500;
+  cmd("seek", t);
+}
+$("#bar").addEventListener("pointerup", e => endDrag(e, false));
+$("#bar").addEventListener("pointercancel", e => endDrag(e, true));
+function prog(){
+  requestAnimationFrame(prog);
+  if(!T || !T.title) return;
+  const live = pos();
+  let p = SB.drag && SB.moved ? SB.dragT : live;
+  if(SB.glide && !(SB.drag && SB.moved)){
+    const k = Math.min(1, (performance.now() - SB.glide.t0) / 320), ez = 1 - Math.pow(1 - k, 3);
+    p = SB.glide.from + (live - SB.glide.from) * ez;
+    if(k >= 1) SB.glide = null;
+  }
+  SB.shown = p;
+  const pct = T.duration ? Math.min(100, Math.max(0, p / T.duration * 100)) : 0;
+  $("#fl").style.width = pct + "%"; $("#kn").style.left = pct + "%";
+  $("#cur").textContent = mmss(p);
+  if(SB.drag && SB.moved){ $("#tip").textContent = mmss(p); $("#tip").style.left = pct + "%"; }
+}
+requestAnimationFrame(prog);
 // volume : clic = couper / remettre, survol = curseur, molette = régler
 let volT = 0;
 const showVol = on => { clearTimeout(volT); if(on) $("#volpop").hidden = false; else volT = setTimeout(() => $("#volpop").hidden = true, 500); };
@@ -249,9 +294,8 @@ function draw(){
   setIcon("#vol", v === 0 ? "mute" : v < 50 ? "vol1" : "vol");
   if(document.activeElement !== $("#volr")) $("#volr").value = v;
   $("#volv").textContent = v + "%";
-  const p = pos(), pct = T.duration ? p / T.duration * 100 : 0;
-  $("#fl").style.width = pct + "%"; $("#kn").style.left = pct + "%";
-  $("#cur").textContent = mmss(p); $("#dur").textContent = mmss(T.duration);
+  const p = pos(); // la barre elle-même est dessinée en continu par prog()
+  $("#dur").textContent = mmss(T.duration);
   let line = "";
   if(lyr && lyr.status === "ok" && lyr.key === T.id){ for(const l of lyr.synced){ if(l.t <= p + 0.25) line = l.text; else break; } }
   const ly = $("#ly"); ly.classList.remove("upd"); ly.title = "";
@@ -290,7 +334,10 @@ async function poll(){
   try{
     S = await (await fetch("/api/state")).json();
     // on ne repart de la position reçue que si elle a changé : entre deux mises à jour, la barre avance toute seule
-    const nt = S.track, np = nt ? nt.position : 0;
+    const nt = S.track;
+    // juste après un saut : on garde la nouvelle position tant que la page n'a pas confirmé (sinon la barre reviendrait en arrière)
+    if(nt && T && Date.now() < SB.hold){ const want = pos(); if(nt.id !== T.id || Math.abs(nt.position - want) < 2.5) SB.hold = 0; else nt.position = want; }
+    const np = nt ? nt.position : 0;
     if(nt && Date.now() < playHold && playWant !== null){ if(nt.playing === playWant) playHold = 0; else nt.playing = playWant; }
     if(!T || !nt || np !== lastPos || nt.id !== T.id || nt.playing !== T.playing){ lastPos = np; at = Date.now(); T = nt; }
     else { const keep = at; T = nt; at = keep; }

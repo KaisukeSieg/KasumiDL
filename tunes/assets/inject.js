@@ -492,6 +492,13 @@
 .kh-prog{display:flex;align-items:center;gap:10px;width:100%;max-width:440px;margin-top:20px;font-size:12px;color:#cdbfca;font-variant-numeric:tabular-nums}
 .kh-prog .bar{flex:1;height:6px;border-radius:6px;background:rgba(255,255,255,.15);cursor:pointer;position:relative}
 .kh-prog .bar i{position:absolute;inset:0 auto 0 0;border-radius:6px;background:linear-gradient(90deg,var(--kt-a1,#F07A1E),var(--kt-a2,#B3214F))}
+.kh-prog .bar{touch-action:none}
+.kh-prog .bar::before{content:"";position:absolute;inset:-8px 0}
+.kh-prog .bar b{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;background:#fff;transform:translate(-50%,-50%) scale(0);transition:transform .15s;box-shadow:0 0 0 4px rgba(240,122,30,.35);pointer-events:none}
+.kh-prog .bar:hover b{transform:translate(-50%,-50%) scale(1)}
+.kh-prog .bar.drag b{transform:translate(-50%,-50%) scale(1.25)}
+.kh-prog .bar em{position:absolute;bottom:16px;transform:translateX(-50%) translateY(4px);padding:3px 7px;border-radius:7px;background:rgba(0,0,0,.75);color:#fff;font:12px Consolas,"Cascadia Mono",monospace;font-style:normal;pointer-events:none;opacity:0;transition:opacity .12s,transform .12s;white-space:nowrap}
+.kh-prog .bar.drag em{opacity:1;transform:translateX(-50%) translateY(0)}
 .kh-ctl{display:flex;align-items:center;gap:10px;margin-top:14px}
 .kh-ctl button{border:0;background:transparent;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#eadde6}
 .kh-ctl button:hover{background:rgba(255,255,255,.1)}
@@ -609,7 +616,7 @@
 .kh-hero .blur{animation:blurIn 1s ease both}
 @keyframes blurIn{from{opacity:0}}
 .kh-hero h1,.kh-hero .who{animation:khUp .45s var(--ease) both;animation-delay:.08s}
-.kh-prog .bar i,.kh-mini .pb i{transition:width .55s linear}
+.kh-mini .pb i{transition:width .55s linear}
 .kh-ctl button.big{transition:transform .2s var(--spring),box-shadow .25s}
 .kh-ctl button:hover{transform:scale(1.08)}
 .kh-mini{transition:background-color .2s,transform .2s var(--ease)}
@@ -755,7 +762,9 @@
     const B = clear(H.refs.body);
     const art = bgArt(el("div", { class: "art" }), s.art), blur = bgArt(el("div", { class: "blur" }), s.art);
     const fill = el("i"), cur = el("span", { text: mmss(s.position) }), tot = el("span", { text: mmss(s.duration) });
-    const bar = el("div", { class: "bar", title: "Clique pour te déplacer dans le morceau", onclick: (e) => { const r = bar.getBoundingClientRect(); const v = state(); if (v.duration) cmd("seek", ((e.clientX - r.left) / r.width) * v.duration); } }, [fill]);
+    const knob = el("b"), tip = el("em");
+    const bar = el("div", { class: "bar", title: "Clique ou fais glisser pour te déplacer dans le morceau" }, [fill, knob, tip]);
+    smoothBar(bar, fill, knob, tip, cur);
     const pbtn = el("button", { class: "big", title: "Lecture / Pause", onclick: () => cmd("toggle") });
     const like = el("button", { title: "J'aime", onclick: () => cmd("like") }, [ico("like", 20)]);
     const dis = el("button", { title: "Je n'aime pas", onclick: () => cmd("dislike") }, [ico("dislike", 20)]);
@@ -803,12 +812,56 @@
     H.nowKey = [s.id, s.title, lyrics.status, lyrics.key, H.tab, H.tab === "queue" ? queue().sig : ""].join("|");
     tickNow(s);
   }
+  // Barre « En écoute » : avance en continu (lue sur le lecteur à chaque image), glisse en douceur au clic,
+  // se fait glisser avec le temps affiché ; la musique ne saute qu'au lâcher.
+  function smoothBar(bar, fill, knob, tip, curEl) {
+    const S = { drag: false, moved: false, x0: 0, t: 0, glide: null, shown: 0 };
+    const live = () => { const mp = document.getElementById("movie_player"), v = video(); return [ppos(mp, v), pdur(mp, v)]; };
+    const at = (e) => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * live()[1]; };
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !live()[1]) return;
+      e.preventDefault(); bar.setPointerCapture(e.pointerId);
+      S.drag = true; S.moved = false; S.x0 = e.clientX; S.t = at(e);
+    });
+    bar.addEventListener("pointermove", (e) => {
+      if (!S.drag) return;
+      if (!S.moved && Math.abs(e.clientX - S.x0) > 3) { S.moved = true; bar.classList.add("drag"); }
+      if (S.moved) S.t = at(e);
+    });
+    const end = (e, cancel) => {
+      if (!S.drag) return;
+      S.drag = false; bar.classList.remove("drag");
+      if (cancel) return;
+      const t = S.moved ? S.t : at(e);
+      S.glide = S.moved ? null : { from: S.shown, t0: performance.now() };
+      cmd("seek", t);
+    };
+    bar.addEventListener("pointerup", (e) => end(e, false));
+    bar.addEventListener("pointercancel", (e) => end(e, true));
+    const frame = () => {
+      if (!bar.isConnected) return; // page quittée : la boucle s'arrête
+      requestAnimationFrame(frame);
+      const [p0, d] = live();
+      let p = S.drag && S.moved ? S.t : p0;
+      if (S.glide && !(S.drag && S.moved)) {
+        const k = Math.min(1, (performance.now() - S.glide.t0) / 320), ez = 1 - Math.pow(1 - k, 3);
+        p = S.glide.from + (p0 - S.glide.from) * ez;
+        if (k >= 1) S.glide = null;
+      }
+      S.shown = p;
+      const pct = d ? Math.min(100, Math.max(0, (p / d) * 100)) : 0;
+      fill.style.width = pct + "%"; knob.style.left = pct + "%";
+      curEl.textContent = mmss(p);
+      if (S.drag && S.moved) { tip.textContent = mmss(p); tip.style.left = pct + "%"; }
+    };
+    requestAnimationFrame(frame);
+  }
   function tickNow(s) {
     const key = [s.id, s.title, lyrics.status, lyrics.key, H.tab, H.tab === "queue" ? queue().sig : ""].join("|");
     if (key !== H.nowKey) return renderNow();
     const N = H.refs.now; if (!N) return;
-    N.fill.style.width = (s.duration ? (s.position / s.duration) * 100 : 0) + "%";
-    N.cur.textContent = mmss(s.position); N.tot.textContent = mmss(s.duration);
+    N.tot.textContent = mmss(s.duration); // la barre et le temps écoulé sont dessinés en continu par smoothBar
+
     if (N.pbtn.dataset.p !== String(s.playing)) { N.pbtn.dataset.p = String(s.playing); clear(N.pbtn).appendChild(playIco(s.playing, 26)); }
     N.like.classList.toggle("on", s.liked === "LIKE"); N.dis.classList.toggle("on", s.liked === "DISLIKE");
     if (N.lyrBox && lyrics.status === "ok") {
