@@ -365,6 +365,7 @@ html.photo{--glass:rgba(12,12,26,.58);--glass2:rgba(26,24,48,.62)}
 .st-done .stx{color:var(--ok)}.st-error .stx{color:var(--err)}.st-paused .stx{color:#fbbf24}.st-scheduled .stx{color:#c4a8ff}
 /* vue en grille (vidéos, GIF…) */
 #list.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));grid-auto-rows:max-content;gap:10px;padding:10px;align-content:start}
+#list.grid>.empty{grid-column:1/-1;align-self:center;margin:12vh auto 0} /* liste vide : centrée sur toute la largeur */
 #list.grid .row{display:flex;flex-direction:column;align-items:stretch;padding:0;border-radius:12px;overflow:hidden;background:rgba(0,0,0,.18);border:1px solid var(--line)}
 #list.grid .row .nm{flex-direction:column;align-items:stretch;gap:0}
 #list.grid .row .thumb{width:100%;height:132px;border-radius:0;font-size:20px}
