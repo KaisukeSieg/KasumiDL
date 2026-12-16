@@ -36,7 +36,7 @@ var assets embed.FS
 var themeIDs = []string{"bureau", "plage", "duo"}
 
 const (
-	appVersion = "5.3.8"
+	appVersion = "5.4.0"
 	fixedPort  = 47391
 	ytdlpURL   = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
 	ffmpegURL  = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
@@ -254,6 +254,7 @@ type State struct {
 	DataDir     string       `json:"dataDir"`
 	MaxWorkers  int          `json:"maxWorkers"`
 	DiskFree    int64        `json:"diskFree"` // octets libres sur le disque du dossier KasumiDL (-1 = inconnu)
+	GalleryRev  int          `json:"galleryRev"`
 }
 
 type App struct {
@@ -295,6 +296,7 @@ type App struct {
 
 	dataDir, binDir, ytdlp string
 	ffmpegDir              string
+	gal                    *gallery
 	hasFFmpeg              bool
 	denoPath               string
 	denoDone               chan struct{}
@@ -433,6 +435,7 @@ func newApp() *App {
 	a.slot = sync.NewCond(&a.mu)
 	a.loadConfig()
 	a.loadHistory()
+	a.galleryInit()
 	a.loadQueue()
 	setNotifySound(a.cfg.NotifySound)
 	return a
@@ -546,7 +549,7 @@ func (a *App) stateJSON() []byte {
 	b, _ := json.Marshal(State{AfterDone: a.afterDone, Power: a.powerWhat, PowerLeft: left, Night: a.inNightLocked(time.Now()),
 		ModelDirs: a.modelDirsLocked(), Speed: total, Jobs: jobs, Cfg: a.cfg, Setup: a.setup, ClipHint: a.clipHint, Platform: runtime.GOOS,
 		Startup: a.startup, CanStartup: startupSupported(), Pixiv: a.pixiv, Version: appVersion, Roots: a.rootsLocked(), Update: a.upd,
-		WatchGroups: watchGroups, HotkeyErr: a.hotkeyErr, UICmd: cmd, UICmdSeq: a.uiCmdSeq, DataDir: a.dataDir, MaxWorkers: maxWorkers, DiskFree: cachedDiskFree(a.cfg.OutDir)})
+		WatchGroups: watchGroups, HotkeyErr: a.hotkeyErr, UICmd: cmd, UICmdSeq: a.uiCmdSeq, DataDir: a.dataDir, MaxWorkers: maxWorkers, DiskFree: cachedDiskFree(a.cfg.OutDir), GalleryRev: a.galleryRev()})
 	return b
 }
 
@@ -1067,6 +1070,9 @@ func (a *App) finish(j *Job, files []string, errMsg string) {
 	if status == "done" || status == "error" {
 		go a.buddyFinished(j, status)
 	}
+	if status == "done" && len(files) > 0 {
+		go a.galleryAdd(j, files, true)
+	}
 	if showDone {
 		openDoneWindow(a.host, j.ID)
 	}
@@ -1556,6 +1562,8 @@ func (a *App) routes() http.Handler {
 			_ = json.NewEncoder(w).Encode(res)
 		})
 	}
+
+	a.galleryRoutes(mux, post)
 
 	post("/api/add", func(b map[string]any) (any, error) {
 		s, _ := b["text"].(string)

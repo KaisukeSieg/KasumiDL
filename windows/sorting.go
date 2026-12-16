@@ -112,8 +112,15 @@ func (a *App) sortFiles(j *Job, o jobOpts, files []string) []string {
 	mode, site, roots := a.cfg.Sort, j.Site, a.rootsLocked()
 	withSite := a.cfg.SortSite
 	a.mu.Unlock()
-	if mode != "type" {
-		return files
+	if mode != "type" { // rangement par site : la série va dans un dossier à côté
+		first := ""
+		for _, f := range files {
+			if typeOf[strings.ToLower(filepath.Ext(f))] == "images" {
+				first = filepath.Dir(f)
+				break
+			}
+		}
+		return groupSeries(j, files, func(string) string { return first })
 	}
 	out := make([]string, 0, len(files))
 	for _, f := range files {
@@ -142,7 +149,14 @@ func (a *App) sortFiles(j *Job, o jobOpts, files []string) []string {
 		a.cleanupEmpty(filepath.Dir(f), o.OutDir)
 		out = append(out, dst)
 	}
-	return out
+	// plusieurs images d'un même post : un dossier pour la série, dans le dossier du site
+	return groupSeries(j, out, func(ext string) string {
+		dir := filepath.Join(roots["images"], subFolder("images", ext))
+		if withSite && site != "" {
+			dir = filepath.Join(dir, sanitizeName(site, 40))
+		}
+		return dir
+	})
 }
 
 // Supprime les dossiers vides laisses derriere (ex. ClipDL\Twitter), sans remonter au-dela de stop.
