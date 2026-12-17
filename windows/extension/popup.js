@@ -64,14 +64,51 @@ async function init() {
   // Pixiv : choisir les images de la série
   const isPx = ok && /pixiv\.net\/(en\/)?artworks\/\d+/.test(tab.url);
   $("#pxBtn").style.display = isPx ? "" : "none";
-  document.querySelectorAll("button[data-px]").forEach((b) => {
-    b.onclick = () => {
-      $("#msg").textContent = "Envoi…";
-      chrome.runtime.sendMessage({ type: "download", url: tab.url, format: "auto", pick: true, tabId: tab.id }, (r) => {
-        $("#msg").textContent = r && r.msg ? r.msg : "KasumiDL ne répond pas";
-      });
-    };
-  });
+  // choix image par image, directement ici
+  const pxId = isPx ? tab.url.match(/artworks\/(\d+)/)[1] : "";
+  const sel = new Set();
+  let pages = [];
+  const pkUpd = () => {
+    document.querySelectorAll(".pki").forEach((el) => el.classList.toggle("on", sel.has(+el.dataset.i)));
+    $("#pkInfo").textContent = pages.length ? (sel.size ? `${sel.size} image${sel.size > 1 ? "s" : ""} sur ${pages.length}` : `Clique sur les images à garder (${pages.length})`) : $("#pkInfo").textContent;
+    $("#pkGo").disabled = !sel.size;
+    $("#pkGo").textContent = sel.size ? `Télécharger ${sel.size === pages.length ? "toute la série" : sel.size + " image" + (sel.size > 1 ? "s" : "")}` : "Télécharger la sélection";
+  };
+  $("#pxBtn").onclick = async () => {
+    const open = $("#pick").hidden;
+    $("#pick").hidden = !open;
+    if (!open || pages.length) return;
+    try {
+      const r = await fetch(API + "/api/pixiv/pages?id=" + pxId, { headers: { "X-ClipDL": "1" } });
+      const d = await r.json();
+      if (d.error || !d.pages || !d.pages.length) { $("#pkInfo").textContent = d.error || "Aucune image trouvée"; return; }
+      pages = d.pages;
+      if (pages.length === 1) { $("#pkInfo").textContent = "Une seule image dans cette œuvre"; }
+      const g = $("#pkGrid"); g.innerHTML = "";
+      let last = -1;
+      for (const p of pages) {
+        const el = document.createElement("div");
+        el.className = "pki"; el.dataset.i = p.i; el.style.animationDelay = Math.min(p.i, 16) * 15 + "ms";
+        el.innerHTML = `<img loading="lazy" alt=""><span class="n">${p.i + 1}</span><span class="ck">✓</span>`;
+        el.querySelector("img").src = API + "/api/pxthumb?u=" + encodeURIComponent(p.t);
+        el.onclick = (e) => {
+          if (e.shiftKey && last >= 0) { const on = !sel.has(p.i); for (let k = Math.min(last, p.i); k <= Math.max(last, p.i); k++) on ? sel.add(k) : sel.delete(k); }
+          else sel.has(p.i) ? sel.delete(p.i) : sel.add(p.i);
+          last = p.i; pkUpd();
+        };
+        g.appendChild(el);
+      }
+      pkUpd();
+    } catch { $("#pkInfo").textContent = "KasumiDL ne répond pas : lance l'appli."; }
+  };
+  $("#pkAll").onclick = () => { pages.forEach((p) => sel.add(p.i)); pkUpd(); };
+  $("#pkNone").onclick = () => { sel.clear(); pkUpd(); };
+  $("#pkGo").onclick = () => {
+    $("#msg").textContent = "Envoi…";
+    chrome.runtime.sendMessage({ type: "download", url: tab.url, format: "auto", pages: [...sel].sort((a, b) => a - b), tabId: tab.id }, (r) => {
+      $("#msg").textContent = r && r.msg ? r.msg : "KasumiDL ne répond pas";
+    });
+  };
   $("#launchBtn").onclick = () => {
     $("#msg").textContent = "Lancement de KasumiDL… (accepte la demande de Chrome)";
     chrome.runtime.sendMessage({ type: "launch", tabId: tab && tab.id }, (r) => {

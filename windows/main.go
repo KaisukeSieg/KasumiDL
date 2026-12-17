@@ -36,7 +36,7 @@ var assets embed.FS
 var themeIDs = []string{"bureau", "plage", "duo"}
 
 const (
-	appVersion = "5.5.1"
+	appVersion = "5.5.2"
 	fixedPort  = 47391
 	ytdlpURL   = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
 	ffmpegURL  = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
@@ -1646,14 +1646,50 @@ func (a *App) routes() http.Handler {
 		}
 		return nil, a.choosePixivPages(int(toFloat(b["id"])), pages)
 	})
+	// images d'une série Pixiv, pour la choisir depuis l'extension
+	mux.HandleFunc("/api/pixiv/pages", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-ClipDL") != "1" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		id := r.URL.Query().Get("id")
+		if !regexp.MustCompile(`^\d{3,12}$`).MatchString(id) {
+			http.Error(w, "id", http.StatusBadRequest)
+			return
+		}
+		a.mu.Lock()
+		sess := a.cfg.PixivSession
+		a.mu.Unlock()
+		var info pxIllust
+		var pages []struct {
+			Urls          struct{ ThumbMini, Small, Regular string }
+			Width, Height int
+		}
+		out := map[string]any{}
+		if err := pixivAPI(r.Context(), sess, "illust/"+id, &info); err != nil {
+			out["error"] = err.Error()
+		} else if err := pixivAPI(r.Context(), sess, "illust/"+id+"/pages", &pages); err != nil {
+			out["error"] = err.Error()
+		} else {
+			var list []PxPage
+			for i, p := range pages {
+				list = append(list, PxPage{I: i, W: p.Width, H: p.Height, T: firstNonEmpty(p.Urls.Small, p.Urls.Regular, p.Urls.ThumbMini)})
+			}
+			out["title"], out["user"], out["pages"], out["ugoira"] = info.IllustTitle, info.UserName, list, info.IllustType == 2
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
+	})
 	// miniatures des images d'une série Pixiv (Pixiv exige son en-tête Referer, impossible depuis une <img>)
 	mux.HandleFunc("/api/pxthumb", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.URL.Query().Get("id"))
 		i, _ := strconv.Atoi(r.URL.Query().Get("i"))
 		a.mu.Lock()
 		j := a.find(id)
-		src, sess := "", ""
-		if j != nil && i >= 0 && i < len(j.PxPages) {
+		src, sess := "", a.cfg.PixivSession
+		if u := r.URL.Query().Get("u"); u != "" {
+			src = u // depuis l'extension : adresse directe (seulement i.pximg.net, vérifié plus bas)
+		} else if j != nil && i >= 0 && i < len(j.PxPages) {
 			src, sess = j.PxPages[i].T, j.opts.PixivSess
 		}
 		a.mu.Unlock()

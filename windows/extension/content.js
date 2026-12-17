@@ -166,6 +166,27 @@
     .toast .ic{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#b3214f,#f07a1e);display:grid;place-items:center;flex:none}
     @keyframes slide{from{opacity:0;transform:translateY(12px)}}
     .toast[hidden]{display:none}
+    .pkr{position:fixed;inset:0;z-index:2147483647;background:rgba(10,5,10,.55);backdrop-filter:blur(4px);display:grid;place-items:center;animation:fade .2s both}
+    .pkr[hidden]{display:none}
+    @keyframes fade{from{opacity:0}}
+    .pkb{width:min(640px,92vw);max-height:84vh;display:flex;flex-direction:column;background:rgba(24,13,22,.96);border:1px solid rgba(255,255,255,.12);border-radius:18px;
+      box-shadow:0 24px 60px rgba(0,0,0,.6);padding:16px;color:#f4ece4;font:13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;animation:pop .25s cubic-bezier(.22,1,.36,1) both}
+    .pkh{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+    .pkh b{font-size:15px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .pkb .btn{padding:6px 11px;border-radius:9px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);font:600 12px "Segoe UI",system-ui,sans-serif;color:#fff}
+    .pkb .btn:hover{background:rgba(255,255,255,.14)}
+    .pkg{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;overflow:auto;padding:3px;min-height:120px}
+    .pki{position:relative;aspect-ratio:1;border-radius:11px;overflow:hidden;cursor:pointer;background:rgba(255,255,255,.06);outline:2px solid transparent;opacity:.55;transition:outline-color .12s,transform .12s,opacity .12s}
+    .pki:hover{transform:scale(1.03);opacity:.85}
+    .pki img{width:100%;height:100%;object-fit:cover;display:block}
+    .pki .n{position:absolute;left:6px;bottom:4px;font-size:11px;font-weight:700;color:#fff;text-shadow:0 1px 3px #000}
+    .pki .ck{position:absolute;top:6px;right:6px;width:20px;height:20px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(0,0,0,.35);display:grid;place-items:center;font-size:12px;font-weight:800;color:transparent}
+    .pki.on{opacity:1;outline-color:#f07a1e}
+    .pki.on .ck{background:linear-gradient(135deg,#b3214f,#f07a1e);border-color:transparent;color:#fff}
+    .pkf{display:flex;align-items:center;gap:8px;margin-top:12px}
+    .pkf span{flex:1;color:#c9b3c0;font-size:12px}
+    .pkf .go{padding:9px 16px;border-radius:11px;background:linear-gradient(135deg,#b3214f,#e0572e 45%,#f07a1e);font:700 13px "Segoe UI",system-ui,sans-serif;color:#fff}
+    .pkf .go[disabled]{opacity:.4;cursor:default}
   </style>
   <div class="wrap" hidden>
     <button class="main" title="Télécharger avec KasumiDL"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M6.5 10.5 12 16l5.5-5.5M5 20h14"/></svg></span>KasumiDL</button>
@@ -173,6 +194,8 @@
     <button class="more" title="Plus de choix"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
     <div class="menu" hidden></div>
   </div>
+  <div class="pkr" hidden><div class="pkb"><div class="pkh"><b class="pt">Choisir les images</b><button class="btn all">Tout</button><button class="btn none">Aucune</button><button class="btn x">✕</button></div>
+    <div class="pkg"></div><div class="pkf"><span class="inf">Chargement…</span><button class="go" disabled>Télécharger</button></div></div></div>
   <div class="toast" hidden><span class="ic"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M6.5 10.5 12 16l5.5-5.5M5 20h14"/></svg></span><span class="tx"></span></div>`;
   const wrap = sh.querySelector(".wrap"), menu = sh.querySelector(".menu"), toastEl = sh.querySelector(".toast");
 
@@ -212,7 +235,7 @@
 
   function onMove() {
     raf = 0;
-    if (!enabled) return;
+    if (!enabled || !pkr.hidden) return;
     if (document.fullscreenElement) { if (current) hide(); return; } // plein écran : on ne recouvre pas le lecteur
     const m = mediaAt(lastX, lastY);
     if (m === "self") { clearTimeout(hideTimer); return; }
@@ -251,7 +274,7 @@
     const msg = { type: "download", url, format };
     if (format === "all") msg.format = "auto";
     if (format === "one") { msg.format = "auto"; msg.pages = [pixivPage(current)]; }
-    if (format === "pick") { msg.format = "auto"; msg.pick = true; }
+    if (format === "pick") { menu.hidden = true; openPicker(url); return; }
     menu.hidden = true;
     toast("Envoi à KasumiDL…");
     try {
@@ -263,6 +286,58 @@
       toast("Recharge la page (extension mise à jour).");
     }
   }
+  // ------------------------------------------------------------ choix des images d'une série Pixiv, sur la page
+  const pkr = sh.querySelector(".pkr");
+  for (const t of ["mousedown", "mouseup", "pointerdown", "pointerup", "click", "wheel", "keydown"]) pkr.addEventListener(t, (e) => e.stopPropagation());
+  async function openPicker(url) {
+    const m = url && url.match(/artworks\/(\d+)/);
+    if (!m) return toast("Ouvre une œuvre Pixiv");
+    const id = m[1], sel = new Set(), g = pkr.querySelector(".pkg"), inf = pkr.querySelector(".inf"), go = pkr.querySelector(".go");
+    let pages = [], last = -1;
+    hide(); // le bouton au survol ne reste pas par-dessus
+    g.innerHTML = ""; inf.textContent = "Chargement…"; go.disabled = true; pkr.hidden = false;
+    const upd = () => {
+      g.querySelectorAll(".pki").forEach((el) => el.classList.toggle("on", sel.has(+el.dataset.i)));
+      inf.textContent = sel.size ? `${sel.size} image${sel.size > 1 ? "s" : ""} sur ${pages.length}` : `Clique sur les images à garder (${pages.length})`;
+      go.disabled = !sel.size;
+      go.textContent = !sel.size ? "Télécharger" : sel.size === pages.length ? "Toute la série" : `Télécharger ${sel.size}`;
+    };
+    try {
+      const r = await fetch(`/ajax/illust/${id}/pages`, { credentials: "include" });
+      const d = await r.json();
+      pages = (d && d.body) || [];
+      const t = document.querySelector("h1"); pkr.querySelector(".pt").textContent = t && t.textContent.trim() ? t.textContent.trim() : "Choisir les images";
+    } catch { inf.textContent = "Impossible de lire la série"; return; }
+    pages.forEach((p, i) => {
+      const el = document.createElement("div");
+      el.className = "pki"; el.dataset.i = i;
+      el.innerHTML = `<img loading="lazy" alt=""><span class="n">${i + 1}</span><span class="ck">✓</span>`;
+      el.querySelector("img").src = p.urls.small || p.urls.thumb_mini || p.urls.regular;
+      el.onclick = (e) => {
+        if (e.shiftKey && last >= 0) { const on = !sel.has(i); for (let k = Math.min(last, i); k <= Math.max(last, i); k++) on ? sel.add(k) : sel.delete(k); }
+        else sel.has(i) ? sel.delete(i) : sel.add(i);
+        last = i; upd();
+      };
+      g.appendChild(el);
+    });
+    upd();
+    pkr.querySelector(".all").onclick = () => { pages.forEach((_, i) => sel.add(i)); upd(); };
+    pkr.querySelector(".none").onclick = () => { sel.clear(); upd(); };
+    pkr.querySelector(".x").onclick = () => (pkr.hidden = true);
+    pkr.onclick = (e) => { if (e.target === pkr) pkr.hidden = true; };
+    go.onclick = () => {
+      pkr.hidden = true;
+      toast("Envoi à KasumiDL…");
+      try {
+        chrome.runtime.sendMessage({ type: "download", url: `https://www.pixiv.net/artworks/${id}`, format: "auto", pages: [...sel].sort((a, b) => a - b) }, (res) => {
+          if (chrome.runtime.lastError) return toast("Recharge la page (extension mise à jour).");
+          toast(res && res.msg ? res.msg : "KasumiDL ne répond pas");
+        });
+      } catch { toast("Recharge la page (extension mise à jour)."); }
+    };
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pkr.hidden) pkr.hidden = true; }, true);
+
   const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
   for (const t of ["mousedown", "mouseup", "pointerdown", "pointerup", "click", "dblclick"]) {
     wrap.addEventListener(t, (e) => e.stopPropagation()); // ne pas declencher le lecteur du site
