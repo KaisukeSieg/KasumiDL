@@ -225,16 +225,17 @@
       };
       const boxes = [...art.querySelectorAll('[data-testid="tweetPhoto"], [data-testid="videoPlayer"]')]
         .filter((b) => !b.parentElement.closest('[data-testid="tweetPhoto"], [data-testid="videoPlayer"]') && !quoted(b));
-      const imgs = [], thumbs = [];
+      // un élément par case (photo, GIF ou vidéo), même si X n'a pas encore chargé la vidéo d'un GIF hors écran
+      const imgs = [], thumbs = [], kinds = [];
       for (const b of boxes) {
-        const v = b.querySelector("video"), im = b.querySelector('img[src*="pbs.twimg.com/"]');
-        const node = v || im;
-        if (!node || imgs.includes(node)) continue;
-        imgs.push(node);
-        thumbs.push(v ? v.poster || (im && im.src) || "" : im.currentSrc || im.src);
+        const v = b.querySelector("video"), im = b.querySelector("img");
+        const bg = [...b.querySelectorAll("[style*='background-image']")].map((d) => (d.style.backgroundImage.match(/url\("?([^")]+)"?\)/) || [])[1]).find(Boolean);
+        const gif = !!v || /tweet_video_thumb|video_thumb/.test((im && im.src) || bg || "");
+        imgs.push(b); kinds.push(gif ? "video" : "img");
+        thumbs.push((v && v.poster) || (im && (im.currentSrc || im.src)) || bg || "");
       }
-      const i = imgs.indexOf(el);
-      return imgs.length >= 2 && i >= 0 ? { imgs, thumbs, i } : null;
+      const i = boxes.findIndex((b) => b.contains(el));
+      return imgs.length >= 2 && i >= 0 ? { imgs, thumbs, kinds, i } : null;
     }
     else if (on("bsky.app")) { box = el.closest('[data-testid^="feedItem"], [data-testid^="postThreadItem"]'); sel = 'img[src*="cdn.bsky.app/img/"]'; }
     else if (on("reddit.com")) { box = el.closest("shreddit-post"); sel = 'gallery-carousel img, img[src*="preview.redd.it"], img[src*="i.redd.it"]'; }
@@ -283,7 +284,7 @@
       if (p >= 0) items.push(["one", `◻  Juste cette image (n° ${p + 1})`]);
       items.push(["pick", "☑  Choisir les images…"], ["-"], ["gif", "GIF  ·  animation"], ["mp4", "MP4  ·  animation"]);
     } else if (post) {
-      items = [["all", `▦  Toute la publication (${post.imgs.length})`], ["one", `◻  Juste ${post.imgs[post.i].tagName === "VIDEO" ? "celle-ci" : "cette image"} (n° ${post.i + 1})`], ["pick", "☑  Choisir lesquelles…"], ["-"],
+      items = [["all", `▦  Toute la publication (${post.imgs.length})`], ["one", `◻  Juste ${(post.kinds ? post.kinds[post.i] === "video" : post.imgs[post.i].tagName === "VIDEO") ? "celle-ci" : "cette image"} (n° ${post.i + 1})`], ["pick", "☑  Choisir lesquelles…"], ["-"],
         ...FORMATS.filter(([id]) => id !== "auto").map(([id, t]) => [id, id === "mp3" ? "♪  " + t + "  ·  audio" : "▶  " + t])];
     } else items = FORMATS.map(([id, t]) => [id, id === "auto" ? "✦  Auto" : id === "mp3" ? "♪  " + t + "  ·  audio" : "▶  " + t]);
     menu.innerHTML = items.map(([id, t]) => (id === "-" ? "<hr>" : `<button data-f="${id}">${t}</button>`)).join("");
