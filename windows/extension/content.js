@@ -210,7 +210,16 @@
   function postImages(el) {
     if (!el || el.tagName !== "IMG") return null;
     let box = null, sel = "";
-    if (on("x.com") || on("twitter.com")) { box = el.closest("article"); sel = 'img[src*="pbs.twimg.com/media/"]'; }
+    if (on("x.com") || on("twitter.com")) {
+      // X : chaque photo est un lien « …/status/<id>/photo/<n> » ; on ne prend que celles de ce tweet, dans l'ordre
+      const art = el.closest("article"), id = ((bestUrl(el) || "").match(/\/status\/(\d+)/) || [])[1];
+      if (!art || !id) return null;
+      const list = [...art.querySelectorAll(`a[href*="/status/${id}/photo/"]`)]
+        .map((a) => [+((a.getAttribute("href").match(/\/photo\/(\d+)/) || [])[1] || 0), a.querySelector("img")])
+        .filter(([, im]) => im).sort((x, y) => x[0] - y[0]).map(([, im]) => im);
+      const uniq = [...new Set(list)], i = uniq.indexOf(el);
+      return uniq.length >= 2 && i >= 0 ? { imgs: uniq, i } : null;
+    }
     else if (on("bsky.app")) { box = el.closest('[data-testid^="feedItem"], [data-testid^="postThreadItem"]'); sel = 'img[src*="cdn.bsky.app/img/"]'; }
     else if (on("reddit.com")) { box = el.closest("shreddit-post"); sel = 'gallery-carousel img, img[src*="preview.redd.it"], img[src*="i.redd.it"]'; }
     else if (on("tumblr.com")) { box = el.closest("article"); sel = 'img[srcset*="media.tumblr.com"], img[src*="media.tumblr.com"]'; }
