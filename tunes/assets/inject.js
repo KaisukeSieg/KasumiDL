@@ -205,41 +205,56 @@
     try { if (mp && mp.getVolume) return mp.getVolume(); } catch (e) {}
     return v ? v.volume * 100 : 100;
   }
-  function setVol(vol) {
-    const mp = document.getElementById("movie_player"), v = video(), sl = $("ytmusic-player-bar #volume-slider");
-    vol = Math.max(0, Math.min(100, Math.round(vol)));
-    let before = null;
-    try { before = mp && mp.getVolume ? mp.getVolume() : null; } catch (e) {}
-    if (sl) {
-      // on passe par le curseur de YouTube Music, comme si on le bougeait : curseur et son restent d'accord
-      try {
-        sl.value = vol;
-        sl.dispatchEvent(new CustomEvent("immediate-value-change", { bubbles: true, composed: true }));
-        sl.dispatchEvent(new CustomEvent("value-change", { bubbles: true, composed: true }));
-        sl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-      } catch (e) {}
-    }
-    // si la page n'a pas réagi, on règle le lecteur directement
+  // Volume réel du lecteur (pendant un fondu on ne touche qu'à lui : pas de saccades ni de crépitements)
+  function playerVol() {
+    const mp = document.getElementById("movie_player"), v = video();
+    try { if (mp && mp.getVolume) return mp.getVolume(); } catch (e) {}
+    return v ? v.volume * 100 : 100;
+  }
+  function setPlayerVol(vol) {
+    const mp = document.getElementById("movie_player"), v = video();
     try {
-      const now = mp && mp.getVolume ? mp.getVolume() : null;
-      if (mp && mp.setVolume && (!sl || (now === before && Math.abs(now - vol) >= 1))) mp.setVolume(vol);
-      if (mp && vol > 0 && mp.isMuted && mp.isMuted()) mp.unMute();
-      if (!mp && v) { v.volume = vol / 100; v.muted = false; }
+      if (mp && mp.setVolume) { mp.setVolume(vol); if (vol > 0 && mp.isMuted && mp.isMuted()) mp.unMute(); }
+      else if (v) { v.volume = vol / 100; v.muted = false; }
     } catch (e) {}
+  }
+  // À la fin du réglage seulement : le curseur de YouTube Music prend la valeur, comme si on l'avait bougé
+  function syncSlider(vol) {
+    const sl = $("ytmusic-player-bar #volume-slider");
+    if (!sl) return;
+    try {
+      if (Math.round(Number(sl.value)) === vol) return;
+      sl.value = vol;
+      sl.dispatchEvent(new CustomEvent("immediate-value-change", { bubbles: true, composed: true }));
+      sl.dispatchEvent(new CustomEvent("value-change", { bubbles: true, composed: true }));
+      sl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    } catch (e) {}
+  }
+  let syncT = 0;
+  function setVol(vol) {
+    vol = Math.max(0, Math.min(100, Math.round(vol)));
+    setPlayerVol(vol);
+    clearTimeout(syncT); syncT = setTimeout(() => syncSlider(vol), 150);
   }
   function rampVolume(target) {
     cancelAnimationFrame(rampRaf);
-    const from = getVol(), t0 = performance.now(), dur = 180;
-    if (Math.abs(target - from) < 1) { setVol(target); setTimeout(() => tick(true), 200); return; }
-    ramping = true; rampTarget = target;
+    target = Math.max(0, Math.min(100, Math.round(target)));
+    ramping = true; rampTarget = target; // l'appli voit tout de suite la valeur visée
+    clearTimeout(syncT);
+    const from = playerVol(), t0 = performance.now(), dur = 160;
+    const done = () => {
+      setPlayerVol(target);
+      syncT = setTimeout(() => { syncSlider(target); ramping = false; tick(true); }, 150); // curseur réglé une fois le geste fini
+    };
+    if (Math.abs(target - from) < 1) { done(); return; }
     const step = (now) => {
-      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-      setVol(Math.round(from + (target - from) * e));
-      if (k < 1) rampRaf = requestAnimationFrame(step);
-      else { ramping = false; setTimeout(() => tick(true), 120); }
+      const k = Math.min(1, (now - t0) / dur), ez = 1 - Math.pow(1 - k, 3);
+      setPlayerVol(from + (target - from) * ez); // pas d'arrondi : changement continu, sans marches audibles
+      if (k < 1) rampRaf = requestAnimationFrame(step); else done();
     };
     rampRaf = requestAnimationFrame(step);
   }
+
   function cmd(name, arg) {
     const v = video();
     switch (name) {
