@@ -283,6 +283,17 @@ func (a *App) seriesApply(keys []string) (int, int, error) {
 	if len(moves) == 0 {
 		return 0, 0, errors.New("aucun fichier n'a pu être déplacé")
 	}
+	roots := a.seriesRoots()
+	for _, m := range moves { // dossiers vidés (ex. PNG\Pixiv quand la série est partie dans JPG\Pixiv)
+		from := filepath.Dir(m.From)
+		stop := filepath.Dir(from)
+		for _, r := range roots {
+			if rel, err := filepath.Rel(r, from); err == nil && !strings.HasPrefix(rel, "..") && rel != "." {
+				stop = r
+			}
+		}
+		removeEmptyParents(from, stop)
+	}
 	b, _ := json.Marshal(map[string]any{"time": time.Now().Unix(), "moves": moves})
 	_ = os.WriteFile(a.seriesUndoFile(), b, 0o644)
 	a.seriesRepath(moves, false)

@@ -141,6 +141,7 @@ func groupSeries(j *Job, files []string, base func(ext string) string) []string 
 func (a *App) galleryInit() {
 	g := &gallery{file: filepath.Join(a.dataDir, "gallery.json"), next: 1, sem: make(chan struct{}, 2)}
 	a.gal = g
+	go pruneThumbs(filepath.Join(a.dataDir, "thumbs"))
 	if b, err := os.ReadFile(g.file); err == nil {
 		var saved struct {
 			Next  int       `json:"next"`
@@ -465,6 +466,20 @@ func (a *App) galThumb(it GalItem) string {
 		return ""
 	}
 	return out
+}
+
+// Le cache des miniatures ne grossit pas sans fin : celles de plus de 4 mois sont refaites au besoin.
+func pruneThumbs(dir string) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	old := time.Now().Add(-120 * 24 * time.Hour)
+	for _, e := range ents {
+		if info, err := e.Info(); err == nil && !e.IsDir() && info.ModTime().Before(old) {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 }
 
 // Miniature JPEG sans ffmpeg (JPG, PNG, première image d'un GIF), côté court = thumbSize.

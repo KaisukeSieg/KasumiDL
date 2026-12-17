@@ -36,7 +36,7 @@ var assets embed.FS
 var themeIDs = []string{"bureau", "plage", "duo"}
 
 const (
-	appVersion = "5.4.2"
+	appVersion = "5.4.3"
 	fixedPort  = 47391
 	ytdlpURL   = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
 	ffmpegURL  = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
@@ -297,6 +297,7 @@ type App struct {
 	dataDir, binDir, ytdlp string
 	ffmpegDir              string
 	gal                    *gallery
+	readyOnce              sync.Once
 	hasFFmpeg              bool
 	denoPath               string
 	denoDone               chan struct{}
@@ -874,6 +875,9 @@ func buildArgs(u string, o jobOpts, ffDir string, hasFF bool, cookieFile string)
 }
 
 func (a *App) runYtdlp(j *Job, o jobOpts, ffDir string, hasFF bool) ([]string, string) {
+	if _, err := os.Stat(a.ytdlp); err != nil {
+		return nil, "Le module vidéo (yt-dlp) n'est pas installé : vérifie ta connexion puis relance KasumiDL pour l'installer. Les fichiers directs, Pixiv et les modèles marchent quand même."
+	}
 	_ = os.MkdirAll(o.OutDir, 0o755)
 	cookieFile := ""
 	if len(o.Jar) > 0 {
@@ -1246,6 +1250,11 @@ func humanizeError(m string) string {
 
 // ------------------------------------------------------------------ installation yt-dlp / ffmpeg
 
+// La file de téléchargement démarre (une seule fois), même si yt-dlp n'a pas pu être installé.
+func (a *App) markReady() {
+	a.readyOnce.Do(func() { close(a.ready) })
+}
+
 func (a *App) setupRoutine() {
 	a.mu.Lock()
 	a.setupBusy = true
@@ -1260,6 +1269,7 @@ func (a *App) setupRoutine() {
 	if _, err := os.Stat(a.ytdlp); err != nil {
 		if a.offline || runtime.GOOS != "windows" {
 			a.setSetup(func(s *Setup) { s.Fatal = "yt-dlp introuvable (" + a.ytdlp + ")" })
+			a.markReady()
 			return
 		}
 		a.setSetup(func(s *Setup) { s.Msg, s.Pct = "Installation de yt-dlp…", 0 })
@@ -1268,6 +1278,7 @@ func (a *App) setupRoutine() {
 			a.setSetup(func(s *Setup) {
 				s.Fatal = "Impossible de télécharger yt-dlp (" + err.Error() + "). Vérifie ta connexion puis relance KasumiDL."
 			})
+			a.markReady() // les fichiers directs, Pixiv et les modèles n'en ont pas besoin
 			return
 		}
 		a.mu.Lock()
@@ -1297,7 +1308,7 @@ func (a *App) setupRoutine() {
 	a.setup.Version = strings.TrimSpace(ver)
 	a.setup.FFmpeg = ffState
 	a.mu.Unlock()
-	close(a.ready)
+	a.markReady()
 	a.notify()
 
 	a.setupDeno()

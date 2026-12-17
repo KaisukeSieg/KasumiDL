@@ -1213,7 +1213,7 @@ const ROWS = {
     {k:"buddyCorner", t:"seg", l:"Coin de l'écran", opts:[["br","En bas à droite"],["bl","En bas à gauche"]], show:()=>S.cfg.buddy},
     {t:"custom", l:"Essayer", d:()=>"Joue une scène tout de suite.", show:()=>S.cfg.buddy,
       btns:[["Terminé",()=>buddyTest("dl.done")],["Échec",()=>buddyTest("dl.error")],["Lien",()=>buddyTest("dl.link")],["Nuit",()=>buddyTest("dl.night")],["Tout fini",()=>buddyTest("dl.alldone")]]},
-    {t:"custom", l:"Vos poses", d:()=>"Dépose ici les images générées avec le PDF de prompts (noms <b>dl-kasumi-01.png</b>, <b>dl-beatrix-02.png</b>…). Tant qu'une pose manque, l'image duo de l'icône la remplace.", show:()=>S.cfg.buddy,
+    {t:"custom", l:"Vos poses", d:()=>"Dépose ici les images générées avec le PDF de prompts (noms <b>dl-kasumi-01.png</b>, <b>dl-beatrix-02.png</b>…). Si une seule des deux poses d'une scène est là, elle la joue seule ; s'il n'y en a aucune, c'est l'image duo de l'icône.", show:()=>S.cfg.buddy,
       btns:[["Ouvrir le dossier des chibis",()=>api("/api/buddy/folder").catch(e=>toast(e.message))]]},
   ],
   look: [
@@ -1720,7 +1720,7 @@ function renderDetails(){
   let body = "";
   if(j.status === "choose") body += `<div class="dp-sec">Fichiers du dépôt</div><div class="dpick"></div>`;
   else {
-    body += `<div class="bigpct"><b>${j.status === "done" || j.pct >= 0 ? Math.floor(pct) : "—"}<i>%</i></b><span>${j.size > 0 ? `<em>${fsize(j.status==="done" ? j.size : j.done)}</em> sur ${fsize(j.size)}` : j.done > 0 ? `<em>${fsize(j.done)}</em> reçus` : esc(stateText(j))}</span></div>
+    body += `<div class="bigpct"><b>${j.status === "done" || j.pct >= 0 ? Math.floor(pct) + "<i>%</i>" : "—"}</b><span>${j.size > 0 ? `<em>${fsize(j.status==="done" ? j.size : j.done)}</em> sur ${fsize(j.size)}` : j.done > 0 ? `<em>${fsize(j.done)}</em> reçus` : esc(stateText(j))}</span></div>
       <div class="bigbar"><i style="width:${pct}%"></i></div>
       <div class="kpi3"><div><small>${run ? "Vitesse" : "Vitesse moyenne"}</small><b>${esc(run ? (fspeed(j.speed) || "—") : (fspeed(avg) || "—"))}</b></div>
         <div><small>${run ? "Temps restant" : "Durée"}</small><b>${esc(run ? (feta(j.eta) || "—") : (j.took ? feta(j.took) : "—"))}</b></div>

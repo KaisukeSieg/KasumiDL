@@ -159,6 +159,7 @@ const SCENES = {
   "tunes.milestone":{poses:["tunes-duo-03"], act:"spin", manga:["おめでとう！","omedetou"], comics:"HOORAY!", snd:"fanfare", fx:"🎉", t:d => d.count + " écoutes !", s:() => "Bravo 💜🧡"},
   "tunes.update": {poses:["tunes-duo-04"], act:"hop", manga:["ジャジャーン","jajaan"], comics:"SURPRISE!", snd:"fanfare", fx:"🎁", t:() => "Mise à jour dispo !", s:d => "KasumiTunes " + d.version},
   "tunes.updated":{poses:["tunes-duo-04"], act:"hop", manga:["ピカピカ","pika pika"], comics:"SHINY!", snd:"chime", fx:"✨", t:() => "Mise à jour installée ✨", s:d => "KasumiTunes " + d.version},
+  "tunes.queueend":{poses:["tunes-duo-05"], act:"sway", manga:["のび〜","nobi~"], comics:"STREEETCH~", snd:"soft", t:() => "Fin de la file", s:() => "Plus rien à écouter"},
 };
 
 // ------------------------------------------------------------------ répliques (K = Kasumi, B = Béatrix ; * = cri, ~ = pensée)
@@ -206,6 +207,7 @@ const LINES = {
   "tunes.milestone":[[[B,d=>"*"+d.count+" écoutes !"],[K,"Bravo 💜🧡"]]],
   "tunes.update": [[[B,"Un cadeau !"],[K,"Une mise à jour 🎁"]]],
   "tunes.updated":[[[B,"Toute neuve ✨"],[K,d=>"Version "+d.version+" installée."]], [[K,"Mise à jour faite 💜"],[B,"On a des nouveautés ?"]]],
+  "tunes.queueend":[[[B,"C'est fini déjà ?"],[K,"On relance quelque chose ?"]], [[K,"~La file est vide."],[B,"Pause étirements !"]]],
 };
 const NAMES = {k:"Kasumi", b:"Béatrix"};
 const params = new URLSearchParams(location.search);

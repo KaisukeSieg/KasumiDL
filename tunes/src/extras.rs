@@ -84,6 +84,7 @@ pub fn sleep_left(g: &state::Shared) -> i64 {
 pub fn on_state(app: &AppHandle, st: &St, prev: &Track, t: &Track, changed: bool) {
     let now = now_ms();
     let mut pause = false;
+    let mut milestone: Option<usize> = None;
     let (settings, record) = match st.lock() {
         Ok(mut g) => {
             // historique : un morceau compte après 30 s d'écoute (ou la moitié s'il est court)
@@ -111,6 +112,8 @@ pub fn on_state(app: &AppHandle, st: &St, prev: &Track, t: &Track, changed: bool
                 let n = g.history.len();
                 if n > state::HISTORY_MAX {
                     g.history.drain(0..n - state::HISTORY_MAX);
+                } else {
+                    milestone = Some(n); // palier possible seulement tant que l'historique grandit
                 }
                 record = true;
             }
@@ -139,8 +142,7 @@ pub fn on_state(app: &AppHandle, st: &St, prev: &Track, t: &Track, changed: bool
         toast(app, "Bonne nuit 🌙 La musique est en pause.");
         crate::buddy::scene(app, st, "tunes.slept", json!({}), 0);
     }
-    let hist_len = if record { st.lock().ok().map(|g| g.history.len()) } else { None };
-    crate::buddy::on_state(app, st, prev, t, changed, hist_len);
+    crate::buddy::on_state(app, st, prev, t, changed, milestone);
 
     // progression dans l'icône de la barre des tâches
     if let Some(w) = app.get_webview_window("main") {

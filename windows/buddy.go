@@ -309,7 +309,7 @@ func (a *App) buddyFinished(j *Job, status string) {
 		case kind == "model":
 			a.buddyEmit("dl.model", map[string]any{"name": name}, 0)
 		default:
-			a.buddyEmit("dl.done", map[string]any{"name": name}, 1500*time.Millisecond)
+			a.buddyEmit("dl.done", map[string]any{"name": name}, 200*time.Millisecond) // coup sur coup : combo ×2, ×3…
 		}
 		if lowDisk {
 			a.buddyEmit("dl.disk", map[string]any{"free": humanSize(free)}, time.Hour)

@@ -510,14 +510,14 @@
 .kh-tabs{display:flex;gap:4px;padding:10px 10px 0}
 .kh-tabs button{border:0;background:transparent;padding:8px 14px;border-radius:10px 10px 0 0;color:#b9a8b6;font-weight:600;font-size:13.5px;border-bottom:2px solid transparent}
 .kh-tabs button.on{color:#fff;border-bottom-color:var(--kt-a1,#F07A1E)}
-.kh-lyr{flex:1;min-height:0;overflow:auto;padding:16px 26px 40px;scroll-behavior:smooth}
+.kh-lyr{position:relative;flex:1;min-height:0;overflow:auto;padding:16px 26px 40px;scroll-behavior:smooth}
 .kh-lyr .l{color:rgba(255,255,255,.4);font-size:21px;line-height:1.45;font-weight:700;padding:6px 0;cursor:pointer;transition:color .25s,transform .25s;transform-origin:left}
 .kh-lyr .l:hover{color:rgba(255,255,255,.75)}
 .kh-lyr .l.on{color:#fff;transform:scale(1.035);text-shadow:0 0 22px var(--kt-a1,#F07A1E)}
 .kh-lyr .l.past{color:rgba(255,255,255,.62)}
 .kh-lyr .p{white-space:pre-wrap;color:rgba(255,255,255,.85);font-size:16px;line-height:1.7}
 .kh-msg{color:#b9a8b6;font-size:13.5px;padding:24px 4px;text-align:center}
-.kh-q{flex:1;min-height:0;overflow:auto;padding:8px}
+.kh-q{position:relative;flex:1;min-height:0;overflow:auto;padding:8px}
 .kh-row{display:flex;align-items:center;gap:12px;padding:7px 10px;border-radius:11px;cursor:default}
 .kh-row.click{cursor:pointer}
 .kh-row.click:hover{background:rgba(255,255,255,.06)}
@@ -807,7 +807,8 @@
         el("div", { class: "tx" }, [el("b", { text: it.title }), el("span", { text: it.artist })]), el("span", { class: "c", text: it.dur }),
       ])));
       pane.appendChild(box);
-      const c = box.querySelector(".cur"); if (c) setTimeout(() => c.scrollIntoView({ block: "center" }), 50);
+      // centre le morceau en cours en ne faisant défiler que la liste (scrollIntoView décalait toute la page)
+      const c = box.querySelector(".cur"); if (c) setTimeout(() => { box.scrollTop = Math.max(0, c.offsetTop - box.clientHeight / 2 + c.offsetHeight / 2); }, 50);
     }
     H.nowKey = [s.id, s.title, lyrics.status, lyrics.key, H.tab, H.tab === "queue" ? queue().sig : ""].join("|");
     tickNow(s);

@@ -235,6 +235,20 @@ pub fn on_state(app: &AppHandle, st: &St, prev: &Track, t: &Track, changed: bool
         if !prev.muted && t.muted {
             scene(app, st, "tunes.mute", json!({}), 2000);
         }
+        // dernier morceau de la file fini : plus rien à écouter
+        let ended = prev.playing && !t.playing && t.duration > 0.0 && t.position >= t.duration - 2.0;
+        let last = t.queue.last().map_or(false, |q| q.current);
+        if ended && last {
+            // on vérifie 2,5 s plus tard que rien n'a repris (YouTube Music enchaîne parfois tout seul)
+            let (app, st, id) = (app.clone(), st.clone(), t.id.clone());
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                let still = st.lock().map(|g| g.track.id == id && !g.track.playing).unwrap_or(false);
+                if still {
+                    scene(&app, &st, "tunes.queueend", json!({}), 60_000);
+                }
+            });
+        }
 
     }
     if !t.muted {
