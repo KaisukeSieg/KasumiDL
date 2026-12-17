@@ -499,6 +499,15 @@ body.compact .row .title{font-size:13px}
 body.compact .row .sub{display:none}
 .row .pick:empty{display:none}
 .dpick .picker{margin-top:0}
+.pxg{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:7px;max-height:340px;overflow:auto;padding:2px}
+.pxi{position:relative;aspect-ratio:1;border-radius:9px;overflow:hidden;cursor:pointer;background:var(--glass2);outline:2px solid transparent;transition:outline-color .12s,transform .12s;opacity:.45}
+.pxi img{width:100%;height:100%;object-fit:cover;display:block}
+.pxi.on{opacity:1;outline-color:var(--a2)}
+.pxi:hover{transform:scale(1.04)}
+.pxi .n{position:absolute;left:5px;bottom:4px;font-size:11px;font-weight:700;color:#fff;text-shadow:0 1px 3px #000}
+.pxi .ck{position:absolute;top:4px;right:4px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:rgba(0,0,0,.5);color:transparent}
+.pxi.on .ck{background:var(--grad);color:#fff}
+.pxf{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}.pxf .tot2{flex:1;color:var(--muted);font-size:12px}
 #v-settings .settings nav{padding-top:10px}
 
 /* =================================================================== 5.2 : animations et transitions */
@@ -1511,7 +1520,7 @@ function stateText(j){
     case "done": return "Terminé" + (j.files && j.files.length>1 ? ` · ${j.files.length} fichiers` : "") + (j.sha === "ok" ? " · vérifié ✓" : j.sha === "bad" ? " · abîmé ✗" : "");
     case "paused": return "En pause";
     case "scheduled": return "Cette nuit 🌙";
-    case "choose": return "Choisis les fichiers";
+    case "choose": return j.pxPages ? "Choisis les images" : "Choisis les fichiers";
     case "error": return "Erreur";
     case "canceled": return "Annulé";
   }
@@ -1525,7 +1534,7 @@ function rowActs(j){
   if(j.status==="pending") return btnHTML("pause","Pause") + btnHTML("cancel","Annuler");
   if(j.status==="paused") return btnHTML("resume","Reprendre") + btnHTML("cancel","Annuler");
   if(j.status==="scheduled") return btnHTML("now","Tout de suite") + btnHTML("cancel","Annuler");
-  if(j.status==="choose") return `<button class="chip pickbtn" data-pick="1" title="Choisir les fichiers à télécharger">Choisir…</button>` + btnHTML("cancel","Annuler");
+  if(j.status==="choose") return `<button class="chip pickbtn" data-pick="1" title="Choisir ce qu'il faut télécharger">Choisir…</button>` + btnHTML("cancel","Annuler");
   return btnHTML("retry","Réessayer") + btnHTML("remove","Retirer de la liste");
 }
 function setThumb(th, j){
@@ -1665,6 +1674,40 @@ function renderPicker(box, j){
   upd();
 }
 
+// Série Pixiv : choisir les images (toutes cochées au départ ; clic = cocher/décocher, Maj+clic = plage)
+const pxSel = new Map();
+function renderPxPicker(box, j){
+  let st = pxSel.get(j.id);
+  if(!st){ st = {sel: new Set(j.pxPages.map(p => p.i)), last: -1}; pxSel.set(j.id, st); }
+  if(box.dataset.built === String(j.id)) return;
+  box.dataset.built = String(j.id);
+  box.innerHTML = `<div class="pxg"></div><div class="pxf"><button class="gbtn all">Tout</button><button class="gbtn none">Aucune</button><span class="tot2"></span><button class="primary go">Télécharger</button></div>`;
+  const G2 = box.querySelector(".pxg");
+  const upd = () => {
+    G2.querySelectorAll(".pxi").forEach(el => el.classList.toggle("on", st.sel.has(+el.dataset.i)));
+    const n = st.sel.size;
+    box.querySelector(".tot2").textContent = n ? `${n} image${n > 1 ? "s" : ""} sur ${j.pxPages.length}` : "Rien de coché";
+    box.querySelector(".go").disabled = !n;
+    box.querySelector(".go").textContent = n === j.pxPages.length ? "Toute la série" : `Télécharger ${n}`;
+  };
+  j.pxPages.forEach(pg => {
+    const el = document.createElement("div"); el.className = "pxi"; el.dataset.i = pg.i;
+    el.innerHTML = `<img loading="lazy" alt=""><span class="n">${pg.i + 1}</span><span class="ck">✓</span>`;
+    el.querySelector("img").src = `/api/pxthumb?id=${j.id}&i=${pg.i}`;
+    el.onclick = e => {
+      e.stopPropagation();
+      if(e.shiftKey && st.last >= 0){ const on = !st.sel.has(pg.i), [a, b] = [Math.min(st.last, pg.i), Math.max(st.last, pg.i)]; for(let k = a; k <= b; k++) on ? st.sel.add(k) : st.sel.delete(k); }
+      else st.sel.has(pg.i) ? st.sel.delete(pg.i) : st.sel.add(pg.i);
+      st.last = pg.i; upd();
+    };
+    G2.appendChild(el);
+  });
+  box.querySelector(".all").onclick = e => { e.stopPropagation(); j.pxPages.forEach(p => st.sel.add(p.i)); upd(); };
+  box.querySelector(".none").onclick = e => { e.stopPropagation(); st.sel.clear(); upd(); };
+  box.querySelector(".go").onclick = e => { e.stopPropagation(); api("/api/pixiv/pick", {id: j.id, pages: [...st.sel]}).then(() => toast("C'est parti ✓")).catch(err => toast(err.message)); };
+  upd();
+}
+
 // ---------------------------------------------------------------- panneau de détails (intégré)
 // Met à jour l'arbre « a » pour qu'il ressemble à « b » sans tout recréer (transitions CSS conservées).
 function morph(a, b){
@@ -1718,7 +1761,8 @@ function renderDetails(){
   if(j.sha === "bad") badges.push(`<span class="dbadge err">Fichier abîmé ✗</span>`);
   if(j.queue === "night") badges.push(`<span class="dbadge run">🌙 File de nuit</span>`);
   let body = "";
-  if(j.status === "choose") body += `<div class="dp-sec">Fichiers du dépôt</div><div class="dpick"></div>`;
+  if(j.status === "choose" && j.pxPages) body += `<div class="dp-sec">Images de la série</div><div class="dpx"></div>`;
+  else if(j.status === "choose") body += `<div class="dp-sec">Fichiers du dépôt</div><div class="dpick"></div>`;
   else {
     body += `<div class="bigpct"><b>${j.status === "done" || j.pct >= 0 ? Math.floor(pct) + "<i>%</i>" : "—"}</b><span>${j.size > 0 ? `<em>${fsize(j.status==="done" ? j.size : j.done)}</em> sur ${fsize(j.size)}` : j.done > 0 ? `<em>${fsize(j.done)}</em> reçus` : esc(stateText(j))}</span></div>
       <div class="bigbar"><i style="width:${pct}%"></i></div>
@@ -1768,6 +1812,7 @@ function renderDetails(){
   $("#dpClose").onclick = () => selectJob(null);
   const er = p.querySelector(".dp-err"); if(er) er.textContent = j.err;
   const dp = p.querySelector(".dpick"); if(dp) renderPicker(dp, j);
+  const dx = p.querySelector(".dpx"); if(dx) renderPxPicker(dx, j);
   const F = p.querySelector(".dp-f");
   const mk = (l, fn, cls) => { const b = document.createElement("button"); b.textContent = l; if(cls) b.className = cls; b.onclick = fn; F.appendChild(b); };
   const sp = () => { const s = document.createElement("span"); s.className = "sp"; F.appendChild(s); };

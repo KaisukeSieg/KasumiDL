@@ -36,7 +36,7 @@ var assets embed.FS
 var themeIDs = []string{"bureau", "plage", "duo"}
 
 const (
-	appVersion = "5.4.5"
+	appVersion = "5.5.0"
 	fixedPort  = 47391
 	ytdlpURL   = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
 	ffmpegURL  = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
@@ -215,11 +215,14 @@ type Job struct {
 	ShaVal   string       `json:"shaVal"`
 	Dest     string       `json:"dest"`              // modele : dossier choisi
 	Choices  []ModelFile  `json:"choices,omitempty"` // modele : fichiers proposes
+	PxPages  []PxPage     `json:"pxPages,omitempty"` // Pixiv : images de la série proposées au choix
+	PxSel    []int        `json:"pxSel,omitempty"`   // Pixiv : images choisies (vide = toute la série)
 	Note     string       `json:"note"`
 
 	req                             *FileReq
 	pausing                         bool
 	choosing                        bool
+	pxPick                          bool // Pixiv : demander quelles images de la série télécharger
 	buddyStart, buddyFast, buddyBig bool // scènes des compagnons déjà jouées pour ce téléchargement
 
 	opts     jobOpts
@@ -694,6 +697,8 @@ type addOpts struct {
 	Name     string // fichier capture : nom propose par le navigateur
 	Referrer string
 	Size     int64
+	Pages    []int // Pixiv : images précises de la série (n° à partir de 0)
+	Pick     bool  // Pixiv : choisir les images dans KasumiDL
 }
 
 func (a *App) addJobsOpt(urls []string, ao addOpts) int {
@@ -717,7 +722,7 @@ func (a *App) addJobsOpt(urls []string, ao addOpts) int {
 		dup := false
 		for _, j := range a.jobs {
 			active := j.Status == "pending" || j.Status == "running"
-			if j.URL == u && (active || (a.cfg.SkipDupes && j.Status == "done" && j.Format == format && format != "file")) {
+			if j.URL == u && (active || (a.cfg.SkipDupes && j.Status == "done" && j.Format == format && format != "file")) && len(ao.Pages) == 0 && !ao.Pick {
 				dup = true
 				break
 			}
@@ -741,6 +746,10 @@ func (a *App) addJobsOpt(urls []string, ao addOpts) int {
 		if isModelURL(u) {
 			j.Kind = "model"
 		}
+		if len(ao.Pages) > 0 {
+			j.PxSel = append([]int(nil), ao.Pages...)
+		}
+		j.pxPick = ao.Pick && len(ao.Pages) == 0
 		if j.Queue == "night" && !a.inNightLocked(time.Now()) {
 			j.Status = "scheduled"
 		} else {
@@ -1597,6 +1606,14 @@ func (a *App) routes() http.Handler {
 		ao.Name, _ = b["name"].(string)
 		ao.Referrer, _ = b["referrer"].(string)
 		ao.Size = int64(toFloat(b["size"]))
+		ao.Pick, _ = b["pick"].(bool)
+		if raw, ok := b["pages"].([]any); ok {
+			for _, v := range raw {
+				if n := int(toFloat(v)); n >= 0 && n < 1000 {
+					ao.Pages = append(ao.Pages, n)
+				}
+			}
+		}
 		return map[string]int{"found": len(urls), "added": a.addJobsOpt(urls, ao)}, nil
 	})
 	// reglages lus par l'extension (capture des telechargements du navigateur)
@@ -1619,6 +1636,45 @@ func (a *App) routes() http.Handler {
 		a.mu.Unlock()
 		a.notify()
 		return nil, nil
+	})
+	post("/api/pixiv/pick", func(b map[string]any) (any, error) {
+		var pages []int
+		if raw, ok := b["pages"].([]any); ok {
+			for _, v := range raw {
+				pages = append(pages, int(toFloat(v)))
+			}
+		}
+		return nil, a.choosePixivPages(int(toFloat(b["id"])), pages)
+	})
+	// miniatures des images d'une série Pixiv (Pixiv exige son en-tête Referer, impossible depuis une <img>)
+	mux.HandleFunc("/api/pxthumb", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.URL.Query().Get("id"))
+		i, _ := strconv.Atoi(r.URL.Query().Get("i"))
+		a.mu.Lock()
+		j := a.find(id)
+		src, sess := "", ""
+		if j != nil && i >= 0 && i < len(j.PxPages) {
+			src, sess = j.PxPages[i].T, j.opts.PixivSess
+		}
+		a.mu.Unlock()
+		if !strings.HasPrefix(src, "https://i.pximg.net/") {
+			http.NotFound(w, r)
+			return
+		}
+		req, _ := http.NewRequestWithContext(r.Context(), "GET", src, nil)
+		for k, v := range pixivHeaders(sess) {
+			req.Header.Set(k, v)
+		}
+		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+		w.Header().Set("Cache-Control", "max-age=3600")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
 	})
 	post("/api/model", func(b map[string]any) (any, error) {
 		id := int(toFloat(b["id"]))

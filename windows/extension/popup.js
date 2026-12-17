@@ -13,14 +13,14 @@ const stateText = (j) => {
     if (j.phase && j.phase.startsWith("convert")) return "Conversion…";
     return j.pct >= 0 ? Math.round(j.pct) + " %" : "Analyse…";
   }
-  return { pending: "En attente", done: "Terminé ✓", error: "Erreur", canceled: "Annulé", paused: "En pause", scheduled: "Cette nuit", choose: "Choisis les fichiers dans KasumiDL" }[j.status] || j.status;
+  return { pending: "En attente", done: "Terminé ✓", error: "Erreur", canceled: "Annulé", paused: "En pause", scheduled: "Cette nuit", choose: "À choisir dans KasumiDL" }[j.status] || j.status;
 };
 
 function render(S) {
   const p = S.pixiv || {};
   $("#pixiv").textContent = p.connected
-    ? `Pixiv : connecté${p.name ? " (" + p.name + ")" : ""}${p.premium ? " · Premium" : ""} ✓`
-    : p.checking ? "Pixiv : vérification…" : "Pixiv : non connecté (ouvre pixiv.net et connecte-toi)";
+    ? `Connecté${p.name ? " · " + p.name : ""}${p.premium ? " · Premium" : ""} ✓`
+    : p.checking ? "Vérification…" : "Pas connecté à Pixiv";
   $("#pixivBtn").hidden = !!p.connected;
   const jobs = [...(S.jobs || [])].reverse().slice(0, 4);
   $("#jobsSec").hidden = !jobs.length;
@@ -28,10 +28,13 @@ function render(S) {
   for (const j of jobs) {
     const d = document.createElement("div");
     d.className = "job " + j.status;
-    d.innerHTML = `<div class="t"></div><div class="s"></div>` +
-      (j.status === "running" ? `<div class="bar"><i style="width:${j.pct >= 0 ? j.pct : 15}%"></i></div>` : "");
+    d.innerHTML = `<div class="th"></div><div class="tx"><div class="t"></div><div class="s"></div>` +
+      (j.status === "running" ? `<div class="bar"><i style="width:${j.pct >= 0 ? j.pct : 15}%"></i></div>` : "") + `</div>`;
+    const th = d.querySelector(".th");
+    if (j.thumb && /^https?:|^\/api\//.test(j.thumb)) th.style.backgroundImage = `url("${(j.thumb.startsWith("/") ? API : "") + j.thumb}")`;
+    else th.textContent = j.kind === "file" ? "📄" : j.kind === "model" ? "🧠" : "🎬";
     d.querySelector(".t").textContent = (j.format && j.format !== "auto" ? "[" + j.format.toUpperCase() + "] " : "") + (j.title || j.url);
-    d.querySelector(".s").textContent = j.site + " · " + stateText(j);
+    d.querySelector(".s").textContent = j.site + " · " + stateText(j) + (j.note ? " · " + j.note : "");
     $("#jobs").appendChild(d);
   }
 }
@@ -45,13 +48,26 @@ function connect() {
 async function init() {
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const ok = tab && /^https?:/.test(tab.url);
-  $("#page").textContent = ok ? (tab.title || tab.url) : "Cette page ne contient rien à télécharger.";
+  $("#page").textContent = ok ? (tab.title || tab.url) : "Rien à télécharger ici";
   $("#page").title = tab ? tab.url : "";
+  $("#host").textContent = ok ? new URL(tab.url).hostname.replace(/^www\./, "") : "Ouvre une page avec une vidéo, une image ou un fichier.";
+  if (ok && tab.favIconUrl && /^https?:|^data:/.test(tab.favIconUrl)) { $("#fav").onerror = () => ($("#fav").hidden = true); $("#fav").src = tab.favIconUrl; $("#fav").hidden = false; }
   document.querySelectorAll("button[data-f]").forEach((b) => {
     b.disabled = !ok;
     b.onclick = () => {
       $("#msg").textContent = "Envoi…";
       chrome.runtime.sendMessage({ type: "download", url: tab.url, format: b.dataset.f, tabId: tab.id }, (r) => {
+        $("#msg").textContent = r && r.msg ? r.msg : "KasumiDL ne répond pas";
+      });
+    };
+  });
+  // Pixiv : choisir les images de la série
+  const isPx = ok && /pixiv\.net\/(en\/)?artworks\/\d+/.test(tab.url);
+  $("#pxBtn").style.display = isPx ? "" : "none";
+  document.querySelectorAll("button[data-px]").forEach((b) => {
+    b.onclick = () => {
+      $("#msg").textContent = "Envoi…";
+      chrome.runtime.sendMessage({ type: "download", url: tab.url, format: "auto", pick: true, tabId: tab.id }, (r) => {
         $("#msg").textContent = r && r.msg ? r.msg : "KasumiDL ne répond pas";
       });
     };

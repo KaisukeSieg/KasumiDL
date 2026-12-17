@@ -47,7 +47,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return;
   }
   if (msg.type === "download") {
-    send(msg.url, msg.format || "auto", sender.tab ? sender.tab.id : msg.tabId).then(reply);
+    send(msg.url, msg.format || "auto", sender.tab ? sender.tab.id : msg.tabId, { pages: msg.pages, pick: msg.pick }).then(reply);
     return true;
   }
   if (msg.type === "launch") {
@@ -103,12 +103,14 @@ async function cookiesFor(url) {
   }
 }
 
-async function send(url, format, tabId) {
+async function send(url, format, tabId, extra) {
   if (!url || !/^https?:/i.test(url)) {
     badge(tabId, "!", "#c0392b");
     return { ok: false, msg: "Rien à télécharger ici." };
   }
   const data = { text: url, format, cookies: await cookiesFor(url) };
+  if (extra && Array.isArray(extra.pages) && extra.pages.length) { data.pages = extra.pages; data.explicit = true; }
+  if (extra && extra.pick) { data.pick = true; data.explicit = true; }
   let res = null;
   try { res = await post("/api/add", data); } catch {}
   if (!res) {
@@ -125,6 +127,7 @@ async function send(url, format, tabId) {
     return { ok: false, msg: "Aucun lien trouvé" };
   }
   badge(tabId, res.added ? "✓" : "=", "#b3214f");
+  if (res.added && data.pick) return { ok: true, added: res.added, msg: "Choisis les images dans KasumiDL ✓" };
   return { ok: true, added: res.added, msg: res.added ? "Envoyé à KasumiDL ✓" : "Déjà dans KasumiDL" };
 }
 

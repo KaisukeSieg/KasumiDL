@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -715,14 +716,46 @@ func (a *App) runPixiv(ctx context.Context, j *Job, o jobOpts, ff string) ([]str
 	}
 
 	urls := []string{info.Urls.Original}
+	var pageIdx []int // n° réels des images gardées (sélection), nil = toutes dans l'ordre
+	var thumbs []PxPage
 	if info.PageCount > 1 {
 		var pages []struct {
-			Urls struct{ Original string }
+			Urls          struct{ ThumbMini, Small, Regular, Original string }
+			Width, Height int
 		}
 		if err := pixivAPI(ctx, o.PixivSess, "illust/"+id+"/pages", &pages); err == nil && len(pages) > 0 {
 			urls = urls[:0]
-			for _, p := range pages {
+			for i, p := range pages {
 				urls = append(urls, p.Urls.Original)
+				thumbs = append(thumbs, PxPage{I: i, W: p.Width, H: p.Height, T: firstNonEmpty(p.Urls.Small, p.Urls.Regular, p.Urls.ThumbMini)})
+			}
+		}
+	}
+	// série : toute la série, quelques images précises, ou le choix dans KasumiDL
+	if len(urls) > 1 {
+		a.mu.Lock()
+		pick, sel := j.pxPick, append([]int(nil), j.PxSel...)
+		a.mu.Unlock()
+		if pick && len(sel) == 0 && len(thumbs) == len(urls) {
+			a.update(j, func() { j.PxPages, j.choosing = thumbs, true })
+			return nil, ""
+		}
+		if len(sel) > 0 {
+			var keep []string
+			var idx []int
+			for _, i := range sel {
+				if i >= 0 && i < len(urls) {
+					keep = append(keep, urls[i])
+					idx = append(idx, i)
+				}
+			}
+			if len(keep) > 0 {
+				all := len(urls)
+				urls, pageIdx = keep, idx
+				a.update(j, func() {
+					j.Count = len(keep)
+					j.Note = fmt.Sprintf("%d image%s sur %d", len(keep), map[bool]string{true: "s"}[len(keep) > 1], all)
+				})
 			}
 		}
 	}
@@ -736,7 +769,9 @@ func (a *App) runPixiv(ctx context.Context, j *Job, o jobOpts, ff string) ([]str
 	n := float64(len(urls))
 	for i, u := range urls {
 		name := stem
-		if len(urls) > 1 {
+		if pageIdx != nil { // images choisies : on garde leur vrai numéro dans la série
+			name = fmt.Sprintf("%s_p%d", stem, pageIdx[i])
+		} else if len(urls) > 1 {
 			name = fmt.Sprintf("%s_p%d", stem, i)
 		}
 		f, err := a.saveURL(ctx, j, u, pixivHeaders(""), dir, name, float64(i)*100/n, float64(i+1)*100/n)
@@ -749,6 +784,44 @@ func (a *App) runPixiv(ctx context.Context, j *Job, o jobOpts, ff string) ([]str
 		files = append(files, f)
 	}
 	return files, ""
+}
+
+// Une image d'une série Pixiv, pour le choix dans KasumiDL (T = miniature sur i.pximg.net).
+type PxPage struct {
+	I int    `json:"i"`
+	W int    `json:"w"`
+	H int    `json:"h"`
+	T string `json:"t"`
+}
+
+// Choix des images d'une série Pixiv (réponse de la fenêtre).
+func (a *App) choosePixivPages(id int, pages []int) error {
+	a.mu.Lock()
+	j := a.find(id)
+	if j == nil || j.Status != "choose" || len(j.PxPages) == 0 {
+		a.mu.Unlock()
+		return errors.New("introuvable")
+	}
+	var sel []int
+	seen := map[int]bool{}
+	for _, p := range pages {
+		if p >= 0 && p < len(j.PxPages) && !seen[p] {
+			seen[p] = true
+			sel = append(sel, p)
+		}
+	}
+	if len(sel) == 0 {
+		a.mu.Unlock()
+		return errors.New("coche au moins une image")
+	}
+	sort.Ints(sel)
+	j.PxSel, j.pxPick = sel, false
+	j.Status, j.Err, j.Pct, j.Part = "pending", "", -1, 0
+	a.queue <- j.ID
+	a.mu.Unlock()
+	a.notify()
+	a.saveQueue()
+	return nil
 }
 
 func firstNonEmpty(s ...string) string {

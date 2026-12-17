@@ -137,30 +137,63 @@
   sh.innerHTML = `
   <style>
     :host{all:initial}
-    .wrap{position:fixed;z-index:2147483647;display:flex;gap:2px;font:600 12px/1 "Segoe UI",system-ui,sans-serif;
-      filter:drop-shadow(0 2px 8px rgba(0,0,0,.35));transition:opacity .12s}
+    .wrap{position:fixed;z-index:2147483647;display:flex;align-items:center;font:600 12.5px/1 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+      background:rgba(22,12,20,.78);backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);
+      border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:3px;box-shadow:0 8px 26px rgba(0,0,0,.45),0 0 0 1px rgba(240,122,30,.12);
+      animation:pop .22s cubic-bezier(.34,1.56,.64,1) both}
+    @keyframes pop{from{opacity:0;transform:translateY(-4px) scale(.92)}}
     .wrap[hidden]{display:none}
-    button{all:unset;cursor:pointer;color:#fff;background:linear-gradient(135deg,#b3214f,#f07a1e);height:30px;
-      display:flex;align-items:center;justify-content:center;box-sizing:border-box}
-    .main{padding:0 10px 0 8px;border-radius:9px 0 0 9px;gap:5px}
-    .more{width:22px;border-radius:0 9px 9px 0;border-left:1px solid rgba(255,255,255,.35)}
-    button:hover{filter:brightness(1.15)}
-    .menu{position:absolute;top:34px;right:0;background:#1d1119;border:1px solid #3b2333;border-radius:10px;padding:4px;
-      display:flex;flex-direction:column;min-width:96px}
+    button{all:unset;cursor:pointer;color:#fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center;transition:background .15s,transform .12s,filter .15s}
+    button:active{transform:scale(.95)}
+    .main{height:28px;padding:0 12px 0 4px;gap:7px;border-radius:999px}
+    .main .ic{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,#b3214f,#e0572e 45%,#f07a1e);display:grid;place-items:center;box-shadow:0 2px 8px rgba(240,122,30,.45)}
+    .main:hover{background:rgba(255,255,255,.08)}
+    .main:hover .ic{filter:brightness(1.12)}
+    .more{width:26px;height:28px;border-radius:999px;color:#d9c6d0}
+    .more:hover{background:rgba(255,255,255,.1);color:#fff}
+    .sep{width:1px;height:16px;background:rgba(255,255,255,.16)}
+    .menu{position:absolute;top:38px;right:0;background:rgba(24,13,22,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+      border:1px solid rgba(255,255,255,.12);border-radius:13px;padding:5px;display:flex;flex-direction:column;min-width:200px;white-space:nowrap;
+      box-shadow:0 14px 40px rgba(0,0,0,.55);animation:pop .18s cubic-bezier(.22,1,.36,1) both;transform-origin:top right}
     .menu[hidden]{display:none}
-    .menu button{all:unset;cursor:pointer;color:#f4ece4;padding:7px 10px;border-radius:7px;font:500 12.5px "Segoe UI",system-ui,sans-serif}
-    .menu button:hover{background:#35202f}
-    .toast{position:fixed;right:18px;bottom:18px;z-index:2147483647;background:#1d1119;color:#f4ece4;border:1px solid #5a3049;
-      padding:10px 14px;border-radius:11px;font:500 13px "Segoe UI",system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+    .menu button{color:#f4ece4;padding:8px 11px;border-radius:9px;font:500 12.5px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;justify-content:flex-start;gap:8px}
+    .menu button:hover{background:linear-gradient(90deg,rgba(179,33,79,.35),rgba(240,122,30,.22))}
+    .menu hr{border:0;border-top:1px solid rgba(255,255,255,.1);margin:4px 3px}
+    .toast{position:fixed;right:18px;bottom:18px;z-index:2147483647;display:flex;align-items:center;gap:10px;
+      background:rgba(24,13,22,.9);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#f4ece4;
+      border:1px solid rgba(255,255,255,.12);padding:10px 15px 10px 10px;border-radius:14px;font:500 13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+      box-shadow:0 12px 34px rgba(0,0,0,.5);animation:slide .3s cubic-bezier(.22,1,.36,1) both}
+    .toast .ic{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#b3214f,#f07a1e);display:grid;place-items:center;flex:none}
+    @keyframes slide{from{opacity:0;transform:translateY(12px)}}
     .toast[hidden]{display:none}
   </style>
   <div class="wrap" hidden>
-    <button class="main" title="Télécharger avec KasumiDL"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M6.5 10.5 12 16l5.5-5.5M5 20h14"/></svg>KasumiDL</button>
-    <button class="more" title="Choisir le format">▾</button>
-    <div class="menu" hidden>${FORMATS.map(([id, t]) => `<button data-f="${id}">${t}</button>`).join("")}</div>
+    <button class="main" title="Télécharger avec KasumiDL"><span class="ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M6.5 10.5 12 16l5.5-5.5M5 20h14"/></svg></span>KasumiDL</button>
+    <span class="sep"></span>
+    <button class="more" title="Plus de choix"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="menu" hidden></div>
   </div>
-  <div class="toast" hidden></div>`;
+  <div class="toast" hidden><span class="ic"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M6.5 10.5 12 16l5.5-5.5M5 20h14"/></svg></span><span class="tx"></span></div>`;
   const wrap = sh.querySelector(".wrap"), menu = sh.querySelector(".menu"), toastEl = sh.querySelector(".toast");
+
+  // Pixiv : n° de l'image survolée dans sa série (…/123456789_p3_master1200.jpg)
+  function pixivPage(el) {
+    if (!on("pixiv.net") || !el || el.tagName !== "IMG") return -1;
+    const url = bestUrl(el), m = url && url.match(/\/artworks\/(\d+)/);
+    const s = (el.currentSrc || el.src || "").match(/\/(\d+)_p(\d+)[_.]/);
+    return m && s && s[1] === m[1] ? +s[2] : -1;
+  }
+  // menu ▾ : sur Pixiv, toute la série / juste cette image / choisir ; ailleurs, les formats
+  function buildMenu() {
+    let items;
+    if (on("pixiv.net")) {
+      const p = pixivPage(current);
+      items = [["all", "▦  Toute la série"]];
+      if (p >= 0) items.push(["one", `◻  Juste cette image (n° ${p + 1})`]);
+      items.push(["pick", "☑  Choisir les images…"], ["-"], ["gif", "GIF  ·  animation"], ["mp4", "MP4  ·  animation"]);
+    } else items = FORMATS.map(([id, t]) => [id, id === "auto" ? "✦  Auto" : id === "mp3" ? "♪  " + t + "  ·  audio" : "▶  " + t]);
+    menu.innerHTML = items.map(([id, t]) => (id === "-" ? "<hr>" : `<button data-f="${id}">${t}</button>`)).join("");
+  }
   (document.body || document.documentElement).appendChild(root);
   new MutationObserver(() => { if (!root.isConnected) (document.body || document.documentElement).appendChild(root); })
     .observe(document.documentElement, { childList: true });
@@ -171,7 +204,7 @@
     const r = el.getBoundingClientRect();
     if (r.bottom < 0 || r.top > innerHeight) return hide();
     wrap.hidden = false;
-    const w = wrap.offsetWidth || 110;
+    const w = wrap.offsetWidth || 130;
     wrap.style.top = Math.max(6, r.top + 8) + "px";
     wrap.style.left = Math.min(innerWidth - w - 6, Math.max(6, r.right - w - 8)) + "px";
   }
@@ -205,7 +238,8 @@
   document.addEventListener("fullscreenchange", () => { if (document.fullscreenElement) hide(); });
 
   function toast(msg) {
-    toastEl.textContent = msg;
+    toastEl.querySelector(".tx").textContent = msg;
+    toastEl.hidden = true; void toastEl.offsetWidth; // relance l'animation
     toastEl.hidden = false;
     clearTimeout(toastEl._t);
     toastEl._t = setTimeout(() => (toastEl.hidden = true), 2600);
@@ -214,10 +248,14 @@
   function download(format) {
     if (!current) return;
     const url = bestUrl(current);
+    const msg = { type: "download", url, format };
+    if (format === "all") msg.format = "auto";
+    if (format === "one") { msg.format = "auto"; msg.pages = [pixivPage(current)]; }
+    if (format === "pick") { msg.format = "auto"; msg.pick = true; }
     menu.hidden = true;
     toast("Envoi à KasumiDL…");
     try {
-      chrome.runtime.sendMessage({ type: "download", url, format }, (res) => {
+      chrome.runtime.sendMessage(msg, (res) => {
         if (chrome.runtime.lastError) return toast("Recharge la page (extension mise à jour).");
         toast(res && res.msg ? res.msg : "KasumiDL ne répond pas");
       });
@@ -230,7 +268,7 @@
     wrap.addEventListener(t, (e) => e.stopPropagation()); // ne pas declencher le lecteur du site
   }
   sh.querySelector(".main").addEventListener("click", (e) => { stop(e); download("auto"); });
-  sh.querySelector(".more").addEventListener("click", (e) => { stop(e); menu.hidden = !menu.hidden; });
+  sh.querySelector(".more").addEventListener("click", (e) => { stop(e); if (menu.hidden) buildMenu(); menu.hidden = !menu.hidden; });
   menu.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-f]");
     if (b) { stop(e); download(b.dataset.f); }
