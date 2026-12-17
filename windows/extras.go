@@ -124,10 +124,45 @@ func (a *App) process(ctx context.Context, j *Job, o jobOpts, ffDir string, hasF
 			msg = humanizeError(msg)
 		}
 	}
+	// images précises d'une publication (X, Bluesky, Reddit…) : on garde celles choisies, dans l'ordre de la publication
+	if msg == "" && pixivID(u) == "" {
+		a.mu.Lock()
+		sel := append([]int(nil), j.PxSel...)
+		a.mu.Unlock()
+		if len(sel) > 0 {
+			files = keepSelected(files, sel)
+			if len(files) == 0 {
+				return nil, "Les images choisies n'ont pas été trouvées dans la publication."
+			}
+		}
+	}
 	if msg == "" && ff != "" {
 		files = a.applyFormat(ctx, j, ff, files, o)
 	}
 	return files, msg
+}
+
+// Garde les images n° sel (comptées dans l'ordre parmi les images) ; les autres fichiers image sont supprimés.
+func keepSelected(files []string, sel []int) []string {
+	want := map[int]bool{}
+	for _, i := range sel {
+		want[i] = true
+	}
+	var out []string
+	n := 0
+	for _, f := range files {
+		if typeOf[strings.ToLower(filepath.Ext(f))] != "images" {
+			out = append(out, f) // vidéo, etc. : pas concernée
+			continue
+		}
+		if want[n] {
+			out = append(out, f)
+		} else {
+			_ = os.Remove(f)
+		}
+		n++
+	}
+	return out
 }
 
 // Erreurs yt-dlp qui veulent dire "je ne sais pas lire cette page" (et pas "connexion requise").

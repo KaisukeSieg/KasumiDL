@@ -206,14 +206,36 @@
     const s = (el.currentSrc || el.src || "").match(/\/(\d+)_p(\d+)[_.]/);
     return m && s && s[1] === m[1] ? +s[2] : -1;
   }
-  // menu ▾ : sur Pixiv, toute la série / juste cette image / choisir ; ailleurs, les formats
+  // Autres sites : les images d'une même publication, dans l'ordre (le même que les fichiers téléchargés)
+  function postImages(el) {
+    if (!el || el.tagName !== "IMG") return null;
+    let box = null, sel = "";
+    if (on("x.com") || on("twitter.com")) { box = el.closest("article"); sel = 'img[src*="pbs.twimg.com/media/"]'; }
+    else if (on("bsky.app")) { box = el.closest('[data-testid^="feedItem"], [data-testid^="postThreadItem"]'); sel = 'img[src*="cdn.bsky.app/img/"]'; }
+    else if (on("reddit.com")) { box = el.closest("shreddit-post"); sel = 'gallery-carousel img, img[src*="preview.redd.it"], img[src*="i.redd.it"]'; }
+    else if (on("tumblr.com")) { box = el.closest("article"); sel = 'img[srcset*="media.tumblr.com"], img[src*="media.tumblr.com"]'; }
+    if (!box) return null;
+    const seen = new Set(), imgs = [];
+    for (const im of box.querySelectorAll(sel)) {
+      const key = (im.currentSrc || im.src || "").split("?")[0];
+      if (!key || seen.has(key) || im.closest('[role="link"] [role="link"]')) continue; // pas les publications citées
+      seen.add(key); imgs.push(im);
+    }
+    const i = imgs.indexOf(el);
+    return imgs.length >= 2 && i >= 0 ? { imgs, i } : null;
+  }
+  // menu ▾ : sur Pixiv et les publications à plusieurs images, toute la série / juste celle-ci / choisir ; ailleurs, les formats
   function buildMenu() {
     let items;
+    const post = !on("pixiv.net") && postImages(current);
     if (on("pixiv.net")) {
       const p = pixivPage(current);
       items = [["all", "▦  Toute la série"]];
       if (p >= 0) items.push(["one", `◻  Juste cette image (n° ${p + 1})`]);
       items.push(["pick", "☑  Choisir les images…"], ["-"], ["gif", "GIF  ·  animation"], ["mp4", "MP4  ·  animation"]);
+    } else if (post) {
+      items = [["all", `▦  Toute la publication (${post.imgs.length})`], ["one", `◻  Juste cette image (n° ${post.i + 1})`], ["pick", "☑  Choisir les images…"], ["-"],
+        ...FORMATS.filter(([id]) => id !== "auto").map(([id, t]) => [id, id === "mp3" ? "♪  " + t + "  ·  audio" : "▶  " + t])];
     } else items = FORMATS.map(([id, t]) => [id, id === "auto" ? "✦  Auto" : id === "mp3" ? "♪  " + t + "  ·  audio" : "▶  " + t]);
     menu.innerHTML = items.map(([id, t]) => (id === "-" ? "<hr>" : `<button data-f="${id}">${t}</button>`)).join("");
   }
@@ -273,8 +295,12 @@
     const url = bestUrl(current);
     const msg = { type: "download", url, format };
     if (format === "all") msg.format = "auto";
-    if (format === "one") { msg.format = "auto"; msg.pages = [pixivPage(current)]; }
-    if (format === "pick") { menu.hidden = true; openPicker(url); return; }
+    if (format === "one") {
+      msg.format = "auto";
+      const post = !on("pixiv.net") && postImages(current);
+      msg.pages = [post ? post.i : pixivPage(current)];
+    }
+    if (format === "pick") { menu.hidden = true; openPicker(url, !on("pixiv.net") && postImages(current)); return; }
     menu.hidden = true;
     toast("Envoi à KasumiDL…");
     try {
@@ -289,10 +315,11 @@
   // ------------------------------------------------------------ choix des images d'une série Pixiv, sur la page
   const pkr = sh.querySelector(".pkr");
   for (const t of ["mousedown", "mouseup", "pointerdown", "pointerup", "click", "wheel", "keydown"]) pkr.addEventListener(t, (e) => e.stopPropagation());
-  async function openPicker(url) {
+  async function openPicker(url, post) {
     const m = url && url.match(/artworks\/(\d+)/);
-    if (!m) return toast("Ouvre une œuvre Pixiv");
-    const id = m[1], sel = new Set(), g = pkr.querySelector(".pkg"), inf = pkr.querySelector(".inf"), go = pkr.querySelector(".go");
+    if (!m && !post) return toast("Rien à choisir ici");
+    const id = m ? m[1] : "", sel = new Set(), g = pkr.querySelector(".pkg"), inf = pkr.querySelector(".inf"), go = pkr.querySelector(".go");
+    const sendUrl = m ? `https://www.pixiv.net/artworks/${id}` : url;
     let pages = [], last = -1;
     hide(); // le bouton au survol ne reste pas par-dessus
     g.innerHTML = ""; inf.textContent = "Chargement…"; go.disabled = true; pkr.hidden = false;
@@ -300,9 +327,12 @@
       g.querySelectorAll(".pki").forEach((el) => el.classList.toggle("on", sel.has(+el.dataset.i)));
       inf.textContent = sel.size ? `${sel.size} image${sel.size > 1 ? "s" : ""} sur ${pages.length}` : `Clique sur les images à garder (${pages.length})`;
       go.disabled = !sel.size;
-      go.textContent = !sel.size ? "Télécharger" : sel.size === pages.length ? "Toute la série" : `Télécharger ${sel.size}`;
+      go.textContent = !sel.size ? "Télécharger" : sel.size === pages.length ? "Tout télécharger" : `Télécharger ${sel.size}`;
     };
-    try {
+    if (post) { // images déjà dans la page
+      pages = post.imgs.map((im) => ({ urls: { small: im.currentSrc || im.src } }));
+      pkr.querySelector(".pt").textContent = "Choisir les images de la publication";
+    } else try {
       const r = await fetch(`/ajax/illust/${id}/pages`, { credentials: "include" });
       const d = await r.json();
       pages = (d && d.body) || [];
@@ -329,7 +359,7 @@
       pkr.hidden = true;
       toast("Envoi à KasumiDL…");
       try {
-        chrome.runtime.sendMessage({ type: "download", url: `https://www.pixiv.net/artworks/${id}`, format: "auto", pages: [...sel].sort((a, b) => a - b) }, (res) => {
+        chrome.runtime.sendMessage({ type: "download", url: sendUrl, format: "auto", pages: [...sel].sort((a, b) => a - b) }, (res) => {
           if (chrome.runtime.lastError) return toast("Recharge la page (extension mise à jour).");
           toast(res && res.msg ? res.msg : "KasumiDL ne répond pas");
         });
