@@ -13,7 +13,7 @@ const TRAY: &str = include_str!("../assets/tray.html");
 const OBS: &str = include_str!("../assets/obs.html");
 const SETTINGS: &str = include_str!("../assets/settings.html");
 const HISTORY: &str = include_str!("../assets/history.html");
-const BUDDY: &str = include_str!("../assets/buddy.html");
+const BUDDY: &str = include_str!("../../windows/buddy.html"); // partagé avec KasumiDL
 const BUDDY_BASE: &[u8] = include_bytes!("../assets/buddy-base.png");
 use crate::theme::{CANAPE, CANAPE_T, PLAGE, PLAGE_T, SIESTE, SIESTE_T};
 pub const ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");

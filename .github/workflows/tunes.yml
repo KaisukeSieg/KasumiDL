@@ -3,7 +3,7 @@ name: KasumiTunes
 on:
   push:
     branches: [main]
-    paths: ["tunes/**", ".github/workflows/tunes.yml"]
+    paths: ["tunes/**", "windows/buddy.html", ".github/workflows/tunes.yml"]
   workflow_dispatch:
 
 permissions:

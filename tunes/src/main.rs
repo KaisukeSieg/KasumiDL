@@ -412,7 +412,7 @@ fn load_lyrics(app: &AppHandle, st: &St, t: Track, force: bool) {
 }
 
 pub fn on_state(app: &AppHandle, st: &St, mut t: Track) {
-    let mut prev = Track::default();
+    let prev: Track;
     let changed = match st.lock() {
         Ok(mut g) => {
             let changed = g.track.id != t.id || g.track.title != t.title;
@@ -602,7 +602,7 @@ fn build_tray(app: &AppHandle, st: &St) -> tauri::Result<()> {
     let mut b = TrayIconBuilder::with_id("main")
         .tooltip("KasumiTunes")
         .menu(&menu)
-        .menu_on_left_click(false)
+        .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "quit" => app.exit(0),
             "sleep30" => command(app, &st_menu, "sleep", Some(30.0)),

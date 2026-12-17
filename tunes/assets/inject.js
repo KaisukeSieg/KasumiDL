@@ -199,15 +199,6 @@
     const x = Number(sl.value ?? sl.getAttribute("aria-valuenow"));
     return isFinite(x) ? Math.max(0, Math.min(100, x)) : null;
   }
-  function getVol() {
-    const mp = document.getElementById("movie_player"), v = video();
-    let muted = false;
-    try { if (mp && mp.isMuted) muted = mp.isMuted(); else if (v) muted = v.muted; } catch (e) {}
-    if (muted) return 0;
-    const s = sliderVol(); if (s !== null) return s;
-    try { if (mp && mp.getVolume) return mp.getVolume(); } catch (e) {}
-    return v ? v.volume * 100 : 100;
-  }
   // Volume réel du lecteur (pendant un fondu on ne touche qu'à lui : pas de saccades ni de crépitements)
   function playerVol() {
     const mp = document.getElementById("movie_player"), v = video();
@@ -260,11 +251,6 @@
     if (s !== null && Math.abs(s - lastSet) >= 1 && Date.now() - userVolAt > 2000) rampVolume(lastSet);
   }
   let syncT = 0;
-  function setVol(vol) {
-    vol = Math.max(0, Math.min(100, Math.round(vol)));
-    setPlayerVol(toPlayer(vol));
-    clearTimeout(syncT); syncT = setTimeout(() => { syncT = 0; syncSlider(vol); volQuietSince = performance.now(); }, 150);
-  }
   function rampVolume(target) {
     cancelAnimationFrame(rampRaf);
     target = Math.max(0, Math.min(100, Math.round(target)));
