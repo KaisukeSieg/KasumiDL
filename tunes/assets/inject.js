@@ -70,6 +70,7 @@
     if (lk) liked = lk.getAttribute("like-status") || "INDIFFERENT";
     let volume = v ? Math.round(v.volume * 100) : 100, muted = !!(v && v.muted);
     try { if (mp && mp.getVolume) { volume = mp.getVolume(); muted = mp.isMuted(); } } catch (e) {}
+    { const sv = sliderVol(); if (sv !== null) volume = sv; } // la valeur du curseur visible
     if (ramping) volume = rampTarget; // pendant le fondu : la valeur visée, pas les crans intermédiaires
     // répétition (NONE / ALL / ONE) et aléatoire, lus sur la barre du lecteur
     const bar = $("ytmusic-player-bar");
@@ -187,16 +188,44 @@
   }
   // Volume en douceur : on glisse du niveau actuel vers la cible en ~180 ms au lieu de sauter d'un coup.
   let rampRaf = 0;
+  // Le curseur de volume de YouTube Music fait foi : c'est lui que l'on voit, et la mini fenêtre
+  // et les compagnons affichent la même valeur (le volume interne du lecteur peut en différer).
+  function sliderVol() {
+    const sl = $("ytmusic-player-bar #volume-slider");
+    if (!sl) return null;
+    const x = Number(sl.value ?? sl.getAttribute("aria-valuenow"));
+    return isFinite(x) ? Math.max(0, Math.min(100, x)) : null;
+  }
   function getVol() {
     const mp = document.getElementById("movie_player"), v = video();
-    try { if (mp && mp.getVolume) return mp.isMuted() ? 0 : mp.getVolume(); } catch (e) {}
-    return v ? (v.muted ? 0 : v.volume * 100) : 100;
+    let muted = false;
+    try { if (mp && mp.isMuted) muted = mp.isMuted(); else if (v) muted = v.muted; } catch (e) {}
+    if (muted) return 0;
+    const s = sliderVol(); if (s !== null) return s;
+    try { if (mp && mp.getVolume) return mp.getVolume(); } catch (e) {}
+    return v ? v.volume * 100 : 100;
   }
   function setVol(vol) {
-    const mp = document.getElementById("movie_player"), v = video();
-    try { if (mp && mp.setVolume) { mp.setVolume(vol); if (vol > 0 && mp.isMuted()) mp.unMute(); } else if (v) { v.volume = vol / 100; v.muted = false; } } catch (e) {}
-    const sl = $("ytmusic-player-bar #volume-slider");
-    if (sl) { try { sl.value = vol; } catch (e) {} }
+    const mp = document.getElementById("movie_player"), v = video(), sl = $("ytmusic-player-bar #volume-slider");
+    vol = Math.max(0, Math.min(100, Math.round(vol)));
+    let before = null;
+    try { before = mp && mp.getVolume ? mp.getVolume() : null; } catch (e) {}
+    if (sl) {
+      // on passe par le curseur de YouTube Music, comme si on le bougeait : curseur et son restent d'accord
+      try {
+        sl.value = vol;
+        sl.dispatchEvent(new CustomEvent("immediate-value-change", { bubbles: true, composed: true }));
+        sl.dispatchEvent(new CustomEvent("value-change", { bubbles: true, composed: true }));
+        sl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+      } catch (e) {}
+    }
+    // si la page n'a pas réagi, on règle le lecteur directement
+    try {
+      const now = mp && mp.getVolume ? mp.getVolume() : null;
+      if (mp && mp.setVolume && (!sl || (now === before && Math.abs(now - vol) >= 1))) mp.setVolume(vol);
+      if (mp && vol > 0 && mp.isMuted && mp.isMuted()) mp.unMute();
+      if (!mp && v) { v.volume = vol / 100; v.muted = false; }
+    } catch (e) {}
   }
   function rampVolume(target) {
     cancelAnimationFrame(rampRaf);
