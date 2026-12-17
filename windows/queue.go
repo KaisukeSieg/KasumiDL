@@ -1,6 +1,6 @@
 package main
 
-// v4 : file d'attente persistante (reprise après redémarrage), pause / reprise,
+// File d'attente persistante (reprise après redémarrage), pause / reprise,
 // file « cette nuit » avec plage horaire et limite de vitesse, extinction / veille à la fin,
 // ajout en lot (https://site/image[001-120].jpg).
 

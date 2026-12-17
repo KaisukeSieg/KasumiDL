@@ -1,6 +1,6 @@
 package main
 
-// v3.8 : section Paramètres (qualité, téléchargements simultanés, sites surveillés, historique,
+// Section Paramètres (qualité, téléchargements simultanés, sites surveillés, historique,
 // raccourci clavier, notifications, mises à jour automatiques, maintenance…).
 
 import (

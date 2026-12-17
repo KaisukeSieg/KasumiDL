@@ -1,6 +1,6 @@
 package main
 
-// v3 : formats au choix, cookies de l'extension, session Pixiv, protocole clipdl://, extension Chrome.
+// Formats au choix, cookies de l'extension, session Pixiv, protocole clipdl://, extension Chrome.
 
 import (
 	"bytes"

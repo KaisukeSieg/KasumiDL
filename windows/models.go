@@ -1,6 +1,6 @@
 package main
 
-// v4 : modèles IA depuis Hugging Face et Civitai, rangés directement dans ComfyUI / LM Studio.
+// Modèles IA depuis Hugging Face et Civitai, rangés directement dans ComfyUI / LM Studio.
 // - lien vers un fichier : téléchargé tout de suite (avec vérification SHA-256) ;
 // - lien vers un dépôt / un modèle : KasumiDL propose les fichiers, avec une présélection
 //   intelligente (une seule quantification GGUF, un seul format de poids…).

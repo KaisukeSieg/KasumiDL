@@ -1,6 +1,6 @@
 package main
 
-// v4 : moteur de téléchargement accéléré (façon gestionnaire de téléchargements).
+// Moteur de téléchargement accéléré (façon gestionnaire de téléchargements).
 // - un fichier découpé en plusieurs connexions (jusqu'à 32), découpage dynamique :
 //   une connexion qui a fini reprend la moitié du plus gros morceau restant ;
 // - écriture directe dans le fichier final (.part pré-alloué) ;
