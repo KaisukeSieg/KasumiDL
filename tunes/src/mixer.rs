@@ -21,13 +21,13 @@ mod imp {
     use super::*;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
-    use windows::core::Interface;
+    use windows::core::{Interface, HSTRING, PCWSTR, PWSTR};
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Media::Audio::{
         eConsole, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume,
         MMDeviceEnumerator,
     };
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
     };
@@ -79,11 +79,38 @@ mod imp {
             if pid == 0 || !descends_from(pid, me, &tree) {
                 continue;
             }
+            name_session(&c2);
             if let Ok(v) = c.cast::<ISimpleAudioVolume>() {
                 out.push(v);
             }
         }
         out
+    }
+
+    // Chaîne renvoyée par Windows (à libérer nous-mêmes).
+    unsafe fn take(p: PWSTR) -> String {
+        if p.is_null() {
+            return String::new();
+        }
+        let s = p.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(p.0 as *const _));
+        s
+    }
+
+    // Dans le mélangeur de volume, la session s'appelle « KasumiTunes » avec son icône,
+    // et non « Microsoft Edge WebView2 » (le moteur qui joue réellement le son).
+    unsafe fn name_session(c: &IAudioSessionControl2) {
+        if take(c.GetDisplayName().unwrap_or(PWSTR::null())) != "KasumiTunes" {
+            let h = HSTRING::from("KasumiTunes");
+            let _ = c.SetDisplayName(PCWSTR(h.as_ptr()), std::ptr::null());
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            let icon = format!("{},0", exe.display());
+            if take(c.GetIconPath().unwrap_or(PWSTR::null())) != icon {
+                let h = HSTRING::from(icon.as_str());
+                let _ = c.SetIconPath(PCWSTR(h.as_ptr()), std::ptr::null());
+            }
+        }
     }
 
     unsafe fn level(s: &[ISimpleAudioVolume]) -> Option<f64> {
@@ -103,8 +130,8 @@ mod imp {
         let mut sessions: Vec<ISimpleAudioVolume> = vec![];
         let mut rescan = Instant::now() - Duration::from_secs(60);
         loop {
-            // nouvelle recherche toutes les 4 s si rien trouvé, toutes les 30 s sinon (changement de sortie audio…)
-            let every = if sessions.is_empty() { 4 } else { 30 };
+            // nouvelle recherche toutes les 4 s si rien trouvé, toutes les 8 s sinon (changement de sortie audio, nouvelle session…)
+            let every = if sessions.is_empty() { 4 } else { 8 }; // une nouvelle session (nouvelle lecture) est vite renommée
             if rescan.elapsed() >= Duration::from_secs(every) {
                 sessions = our_sessions(me);
                 rescan = Instant::now();
