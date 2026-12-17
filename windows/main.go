@@ -51,7 +51,7 @@ var assets embed.FS
 var themeIDs = []string{"bureau", "plage", "duo"}
 
 const (
-	appVersion = "5.5.11"
+	appVersion = "5.5.12"
 	fixedPort  = 47391
 	ytdlpURL   = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
 	ffmpegURL  = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"

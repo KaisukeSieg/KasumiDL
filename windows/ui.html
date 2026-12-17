@@ -499,8 +499,8 @@ body.compact .row .title{font-size:13px}
 body.compact .row .sub{display:none}
 .row .pick:empty{display:none}
 .dpick .picker{margin-top:0}
-.pxg{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:7px;max-height:340px;overflow:auto;padding:2px}
-.pxi{position:relative;aspect-ratio:1;border-radius:9px;overflow:hidden;cursor:pointer;background:var(--glass2);outline:2px solid transparent;transition:outline-color .12s,transform .12s;opacity:.45}
+.pxg{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:7px;max-height:340px;overflow:auto;padding:2px;align-content:start}
+.pxi{position:relative;aspect-ratio:1;border-radius:9px;overflow:clip;cursor:pointer;background:var(--glass2);outline:2px solid transparent;transition:outline-color .12s,transform .12s;opacity:.45}
 .pxi img{width:100%;height:100%;object-fit:cover;display:block}
 .pxi.on{opacity:1;outline-color:var(--a2)}
 .pxi:hover{transform:scale(1.04)}

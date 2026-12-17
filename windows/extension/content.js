@@ -175,8 +175,8 @@
     .pkh b{font-size:15px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .pkb .btn{padding:6px 11px;border-radius:9px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);font:600 12px "Segoe UI",system-ui,sans-serif;color:#fff}
     .pkb .btn:hover{background:rgba(255,255,255,.14)}
-    .pkg{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;overflow:auto;padding:3px;min-height:120px}
-    .pki{position:relative;aspect-ratio:1;border-radius:11px;overflow:hidden;cursor:pointer;background:rgba(255,255,255,.06);outline:2px solid transparent;opacity:.55;transition:outline-color .12s,transform .12s,opacity .12s}
+    .pkg{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;overflow:auto;padding:3px;min-height:120px;flex:1 1 auto;align-content:start}
+    .pki{position:relative;aspect-ratio:1;border-radius:11px;overflow:clip;cursor:pointer;background:rgba(255,255,255,.06);outline:2px solid transparent;opacity:.55;transition:outline-color .12s,transform .12s,opacity .12s}
     .pki:hover{transform:scale(1.03);opacity:.85}
     .pki img{width:100%;height:100%;object-fit:cover;display:block}
     .pki .n{position:absolute;left:6px;bottom:4px;font-size:11px;font-weight:700;color:#fff;text-shadow:0 1px 3px #000}
