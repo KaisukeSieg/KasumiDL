@@ -1674,11 +1674,11 @@ function renderPicker(box, j){
   upd();
 }
 
-// Série Pixiv : choisir les images (toutes cochées au départ ; clic = cocher/décocher, Maj+clic = plage)
+// Série Pixiv : choisir les images (rien de coché au départ ; clic = cocher/décocher, Maj+clic = plage)
 const pxSel = new Map();
 function renderPxPicker(box, j){
   let st = pxSel.get(j.id);
-  if(!st){ st = {sel: new Set(j.pxPages.map(p => p.i)), last: -1}; pxSel.set(j.id, st); }
+  if(!st){ st = {sel: new Set(), last: -1}; pxSel.set(j.id, st); } // rien de coché : on clique les images à garder
   if(box.dataset.built === String(j.id)) return;
   box.dataset.built = String(j.id);
   box.innerHTML = `<div class="pxg"></div><div class="pxf"><button class="gbtn all">Tout</button><button class="gbtn none">Aucune</button><span class="tot2"></span><button class="primary go">Télécharger</button></div>`;
@@ -1686,7 +1686,7 @@ function renderPxPicker(box, j){
   const upd = () => {
     G2.querySelectorAll(".pxi").forEach(el => el.classList.toggle("on", st.sel.has(+el.dataset.i)));
     const n = st.sel.size;
-    box.querySelector(".tot2").textContent = n ? `${n} image${n > 1 ? "s" : ""} sur ${j.pxPages.length}` : "Rien de coché";
+    box.querySelector(".tot2").textContent = n ? `${n} image${n > 1 ? "s" : ""} sur ${j.pxPages.length}` : "Clique sur les images à garder";
     box.querySelector(".go").disabled = !n;
     box.querySelector(".go").textContent = n === j.pxPages.length ? "Toute la série" : `Télécharger ${n}`;
   };
