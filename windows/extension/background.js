@@ -228,3 +228,18 @@ chrome.contextMenus.onClicked.addListener((info) => {
   setTimeout(() => letThrough.delete(info.linkUrl), 60000);
   chrome.downloads.download({ url: info.linkUrl });
 });
+
+// ------------------------------------------------------------ mise à jour de l'extension
+// KasumiDL réécrit les fichiers de l'extension à chaque nouvelle version ; Chrome ne les relit pas tout seul.
+const verNum = (v) => String(v || "0").split(".").map((n) => parseInt(n, 10) || 0);
+const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+async function checkExt() {
+  try {
+    const r = await fetch("http://127.0.0.1:47391/api/extversion", { headers: { "X-ClipDL": "1" } });
+    const d = await r.json();
+    if (d && d.version && newer(d.version, chrome.runtime.getManifest().version)) chrome.runtime.reload();
+  } catch {}
+}
+chrome.runtime.onMessage.addListener((msg) => { if (msg && msg.type === "checkExt") checkExt(); });
+chrome.runtime.onStartup.addListener(checkExt);
+checkExt();

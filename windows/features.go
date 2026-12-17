@@ -21,6 +21,19 @@ import (
 //go:embed all:extension
 var extensionFS embed.FS
 
+// Version de l'extension livrée avec cette appli (l'extension se recharge si elle est plus ancienne).
+func extensionVersion() string {
+	b, err := extensionFS.ReadFile("extension/manifest.json")
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		Version string `json:"version"`
+	}
+	_ = json.Unmarshal(b, &m)
+	return m.Version
+}
+
 // ------------------------------------------------------------------ clipdl://
 
 func parseProto(raw string) (string, string) {

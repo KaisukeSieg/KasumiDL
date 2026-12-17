@@ -64,8 +64,22 @@ async function init() {
   };
   $("#open").onclick = () => fetch(API + "/api/open", { method: "POST", headers: { "X-ClipDL": "1" } });
   $("#pixivBtn").onclick = () => chrome.tabs.create({ url: "https://accounts.pixiv.net/login" });
-  chrome.storage.local.get({ hover: true }, (v) => ($("#hover").checked = v.hover));
-  $("#hover").onchange = (e) => chrome.storage.local.set({ hover: e.target.checked });
+  // bouton au survol : partout, et site par site
+  const host = ok ? new URL(tab.url).hostname.replace(/^www\./, "") : "";
+  chrome.storage.local.get({ hover: true, offSites: [] }, (v) => {
+    $("#hover").checked = v.hover;
+    $("#siteRow").hidden = !ok || !v.hover;
+    $("#site").checked = !(v.offSites || []).includes(host);
+    $("#siteTxt").textContent = "Aussi sur " + host;
+  });
+  $("#hover").onchange = (e) => { chrome.storage.local.set({ hover: e.target.checked }); $("#siteRow").hidden = !ok || !e.target.checked; };
+  $("#site").onchange = (e) => chrome.storage.local.get({ offSites: [] }, (v) => {
+    const set = new Set(v.offSites || []);
+    if (e.target.checked) set.delete(host); else set.add(host);
+    chrome.storage.local.set({ offSites: [...set] });
+  });
+  // extension pas à jour avec l'appli : on la recharge (KasumiDL a déjà mis les nouveaux fichiers en place)
+  chrome.runtime.sendMessage({ type: "checkExt" });
   const capInfo = () => chrome.runtime.sendMessage({ type: "captureState" }, (c) => {
     if (!c) return;
     $("#capture").checked = !!c.capture;

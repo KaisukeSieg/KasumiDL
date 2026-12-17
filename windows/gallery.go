@@ -295,6 +295,10 @@ func (a *App) galItem(id int) (GalItem, bool) {
 // ------------------------------------------------------------------ routes
 
 func (a *App) galleryRoutes(mux *http.ServeMux, post func(string, func(map[string]any) (any, error))) {
+	mux.HandleFunc("/api/extversion", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"version": extensionVersion()})
+	})
 	// liste (les fichiers supprimés ou déplacés disparaissent de l'index)
 	mux.HandleFunc("/api/gallery", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-ClipDL") != "1" {

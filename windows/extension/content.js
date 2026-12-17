@@ -7,11 +7,38 @@
   const MEDIA_EXT = /\.(gif|gifv|webp|png|jpe?g|mp4|webm|mov|m4v|avif)(\?|#|$)/i;
   const host = location.hostname.replace(/^www\./, "");
   const on = (d) => host === d || host.endsWith("." + d);
-  let enabled = true;
+
+  // Plateformes protégées (DRM : rien à télécharger), musique en streaming, visios et outils de travail :
+  // pas de bouton au survol, il ne ferait que gêner.
+  const QUIET = ["netflix.com", "disneyplus.com", "primevideo.com", "crunchyroll.com", "animationdigitalnetwork.fr",
+    "animationdigitalnetwork.com", "adn.fr", "canalplus.com", "mycanal.fr", "max.com", "hbomax.com", "tv.apple.com",
+    "paramountplus.com", "hulu.com", "peacocktv.com", "molotov.tv", "salto.fr", "wakanim.tv", "funimation.com",
+    "hidive.com", "rakuten.tv", "starplus.com", "skyshowtime.com", "pluto.tv", "arte.tv",
+    "spotify.com", "deezer.com", "music.apple.com", "music.youtube.com", "tidal.com", "music.amazon.com", "qobuz.com",
+    "meet.google.com", "teams.microsoft.com", "teams.live.com", "zoom.us", "discord.com", "web.whatsapp.com",
+    "messenger.com", "web.telegram.org", "docs.google.com", "mail.google.com", "drive.google.com", "photos.google.com",
+    "outlook.live.com", "outlook.office.com", "figma.com", "canva.com", "notion.so", "claude.ai", "chatgpt.com"];
+  // Sites où le bouton sert vraiment : images comprises, quelle que soit leur taille raisonnable.
+  const MEDIA_SITES = ["x.com", "twitter.com", "pixiv.net", "instagram.com", "tiktok.com", "reddit.com", "bsky.app",
+    "youtube.com", "giphy.com", "tenor.com", "civitai.com", "imgur.com", "tumblr.com", "pinterest.com", "pinterest.fr",
+    "deviantart.com", "artstation.com", "danbooru.donmai.us", "gelbooru.com", "safebooru.org", "zerochan.net",
+    "facebook.com", "threads.net", "vimeo.com", "dailymotion.com", "twitch.tv", "streamable.com", "9gag.com"];
+  const quiet = QUIET.some(on) || (on("amazon.com") || on("amazon.fr")) && /\/(gp\/video|video)\//.test(location.pathname);
+  const mediaSite = MEDIA_SITES.some(on);
+  let enabled = !quiet, offHere = false;
   try {
-    chrome.storage.local.get({ hover: true }, (v) => (enabled = v.hover));
+    chrome.storage.local.get({ hover: true, offSites: [] }, (v) => {
+      offHere = (v.offSites || []).includes(host);
+      enabled = v.hover && !quiet && !offHere;
+    });
     chrome.storage.onChanged.addListener((c) => {
-      if (c.hover) { enabled = c.hover.newValue; if (!enabled) hide(); }
+      if (c.hover || c.offSites) {
+        chrome.storage.local.get({ hover: true, offSites: [] }, (v) => {
+          offHere = (v.offSites || []).includes(host);
+          enabled = v.hover && !quiet && !offHere;
+          if (!enabled) hide();
+        });
+      }
     });
   } catch {}
 
@@ -80,8 +107,14 @@
       if (el === root) return "self";
       const tag = el.tagName;
       if (tag !== "VIDEO" && tag !== "IMG" && !(tag === "CANVAS" && on("pixiv.net"))) continue;
+      if (tag === "VIDEO" && el.mediaKeys) return null; // vidéo protégée (DRM) : impossible à télécharger
+      if (el.closest("[contenteditable=''], [contenteditable='true'], button, [role='button'], nav, header")) {
+        if (!mediaSite) continue; // logos, avatars, icônes de menus…
+      }
       const r = el.getBoundingClientRect();
-      if (r.width >= 120 && r.height >= 90) return el;
+      // ailleurs que sur les sites de médias, seulement les vraies grandes images / vidéos
+      const minW = mediaSite ? 120 : tag === "VIDEO" ? 200 : 260, minH = mediaSite ? 90 : tag === "VIDEO" ? 120 : 180;
+      if (r.width >= minW && r.height >= minH) return el;
     }
     return null;
   }
@@ -132,7 +165,7 @@
   new MutationObserver(() => { if (!root.isConnected) (document.body || document.documentElement).appendChild(root); })
     .observe(document.documentElement, { childList: true });
 
-  let current = null, hideTimer = 0, raf = 0, lastX = 0, lastY = 0;
+  let current = null, hideTimer = 0, raf = 0, lastX = 0, lastY = 0, showTimer = 0, pending = null;
 
   function place(el) {
     const r = el.getBoundingClientRect();
@@ -142,17 +175,23 @@
     wrap.style.top = Math.max(6, r.top + 8) + "px";
     wrap.style.left = Math.min(innerWidth - w - 6, Math.max(6, r.right - w - 8)) + "px";
   }
-  function hide() { wrap.hidden = true; menu.hidden = true; current = null; }
+  function hide() { wrap.hidden = true; menu.hidden = true; current = null; pending = null; clearTimeout(showTimer); }
 
   function onMove() {
     raf = 0;
     if (!enabled) return;
+    if (document.fullscreenElement) { if (current) hide(); return; } // plein écran : on ne recouvre pas le lecteur
     const m = mediaAt(lastX, lastY);
     if (m === "self") { clearTimeout(hideTimer); return; }
     if (m) {
       clearTimeout(hideTimer);
-      if (m !== current) { current = m; menu.hidden = true; }
-      place(m);
+      if (m === current) { place(m); return; }
+      if (m !== pending) { // nouveau média : on attend que la souris s'y pose un instant
+        pending = m; clearTimeout(showTimer);
+        showTimer = setTimeout(() => { if (pending === m && enabled) { current = m; pending = null; menu.hidden = true; place(m); } }, current ? 60 : 220);
+      }
+    } else if (pending && !current) {
+      clearTimeout(showTimer); pending = null;
     } else if (current && menu.hidden) {
       clearTimeout(hideTimer);
       hideTimer = setTimeout(hide, 350);
@@ -163,6 +202,7 @@
     if (!raf) raf = requestAnimationFrame(onMove);
   }, { passive: true });
   addEventListener("scroll", () => { if (current) place(current); }, { passive: true, capture: true });
+  document.addEventListener("fullscreenchange", () => { if (document.fullscreenElement) hide(); });
 
   function toast(msg) {
     toastEl.textContent = msg;
