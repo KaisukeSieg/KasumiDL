@@ -103,8 +103,15 @@ func (a *App) process(ctx context.Context, j *Job, o jobOpts, ffDir string, hasF
 				a.update(j, func() { j.Phase = "" })
 			}
 		}
-		files, msg = a.runYtdlp(j, o, ffDir, hasFF)
-		if msg != "" && !a.isCanceled(j) && (tweetID(u) != "" || nothingFound(msg)) {
+		a.mu.Lock()
+		hasSel := len(j.PxSel) > 0
+		a.mu.Unlock()
+		if tweetID(u) != "" && hasSel {
+			files, msg = a.runFxTwitter(ctx, j, o) // choix dans un tweet : photos, GIF et vidéos dans l'ordre
+		} else {
+			files, msg = a.runYtdlp(j, o, ffDir, hasFF)
+		}
+		if msg != "" && !a.isCanceled(j) && !(tweetID(u) != "" && hasSel) && (tweetID(u) != "" || nothingFound(msg)) {
 			// yt-dlp n'a rien trouve : on essaie nos propres methodes
 			var f2 []string
 			var m2 string
@@ -125,7 +132,7 @@ func (a *App) process(ctx context.Context, j *Job, o jobOpts, ffDir string, hasF
 		}
 	}
 	// images précises d'une publication (X, Bluesky, Reddit…) : on garde celles choisies, dans l'ordre de la publication
-	if msg == "" && pixivID(u) == "" {
+	if msg == "" && pixivID(u) == "" && tweetID(u) == "" {
 		a.mu.Lock()
 		sel := append([]int(nil), j.PxSel...)
 		a.mu.Unlock()
@@ -636,8 +643,17 @@ func (a *App) runFxTwitter(ctx context.Context, j *Job, o jobOpts) ([]string, st
 	dir := filepath.Join(o.OutDir, "Twitter")
 	stem := sanitizeName(t.Author.ScreenName+" - "+title, 80) + " [" + id + "]"
 	var files []string
+	a.mu.Lock()
+	want := map[int]bool{}
+	for _, i := range j.PxSel {
+		want[i] = true
+	}
+	a.mu.Unlock()
 	n := float64(len(t.Media.All))
 	for i, m := range t.Media.All {
+		if len(want) > 0 && !want[i] {
+			continue // pas choisi
+		}
 		u := m.URL
 		if m.Type == "photo" && strings.Contains(u, "pbs.twimg.com") && !strings.Contains(u, "?") {
 			u += "?name=orig"

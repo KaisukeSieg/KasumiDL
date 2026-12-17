@@ -208,17 +208,33 @@
   }
   // Autres sites : les images d'une même publication, dans l'ordre (le même que les fichiers téléchargés)
   function postImages(el) {
-    if (!el || el.tagName !== "IMG") return null;
+    if (!el || (el.tagName !== "IMG" && el.tagName !== "VIDEO")) return null;
     let box = null, sel = "";
     if (on("x.com") || on("twitter.com")) {
-      // X : chaque photo est un lien « …/status/<id>/photo/<n> » ; on ne prend que celles de ce tweet, dans l'ordre
+      // X : photos, GIF et vidéos du tweet, dans l'ordre de la publication (sans ceux d'un tweet cité)
       const art = el.closest("article"), id = ((bestUrl(el) || "").match(/\/status\/(\d+)/) || [])[1];
       if (!art || !id) return null;
-      const list = [...art.querySelectorAll(`a[href*="/status/${id}/photo/"]`)]
-        .map((a) => [+((a.getAttribute("href").match(/\/photo\/(\d+)/) || [])[1] || 0), a.querySelector("img")])
-        .filter(([, im]) => im).sort((x, y) => x[0] - y[0]).map(([, im]) => im);
-      const uniq = [...new Set(list)], i = uniq.indexOf(el);
-      return uniq.length >= 2 && i >= 0 ? { imgs: uniq, i } : null;
+      const quoted = (n) => {
+        for (let p = n.parentElement; p && p !== art; p = p.parentElement) {
+          if (!p.matches('[role="link"]')) continue;
+          const t = p.querySelector('a[href*="/status/"] time');
+          const h = t && t.closest("a").getAttribute("href");
+          if (h && !h.includes(`/status/${id}`)) return true;
+        }
+        return false;
+      };
+      const boxes = [...art.querySelectorAll('[data-testid="tweetPhoto"], [data-testid="videoPlayer"]')]
+        .filter((b) => !b.parentElement.closest('[data-testid="tweetPhoto"], [data-testid="videoPlayer"]') && !quoted(b));
+      const imgs = [], thumbs = [];
+      for (const b of boxes) {
+        const v = b.querySelector("video"), im = b.querySelector('img[src*="pbs.twimg.com/"]');
+        const node = v || im;
+        if (!node || imgs.includes(node)) continue;
+        imgs.push(node);
+        thumbs.push(v ? v.poster || (im && im.src) || "" : im.currentSrc || im.src);
+      }
+      const i = imgs.indexOf(el);
+      return imgs.length >= 2 && i >= 0 ? { imgs, thumbs, i } : null;
     }
     else if (on("bsky.app")) { box = el.closest('[data-testid^="feedItem"], [data-testid^="postThreadItem"]'); sel = 'img[src*="cdn.bsky.app/img/"]'; }
     else if (on("reddit.com")) { box = el.closest("shreddit-post"); sel = 'gallery-carousel img, img[src*="preview.redd.it"], img[src*="i.redd.it"]'; }
@@ -231,15 +247,17 @@
       seen.add(key); imgs.push(im);
     }
     const i = imgs.indexOf(el);
-    return imgs.length >= 2 && i >= 0 ? { imgs, i } : null;
+    return imgs.length >= 2 && i >= 0 ? { imgs, thumbs: imgs.map((im) => im.currentSrc || im.src), i } : null;
   }
   // Publication de la page ouverte (pour la fenêtre de l'extension)
   function pagePostImages() {
     let first = null;
     if (on("x.com") || on("twitter.com")) {
       const id = (location.pathname.match(/\/status\/(\d+)/) || [])[1];
-      const a = id && document.querySelector(`a[href*="/status/${id}/photo/"]`);
-      first = a && a.querySelector("img");
+      for (const art of document.querySelectorAll("article")) {
+        const n = art.querySelector('[data-testid="tweetPhoto"] img, [data-testid="tweetPhoto"] video, [data-testid="videoPlayer"] video');
+        if (n && id && (bestUrl(n) || "").includes(`/status/${id}`)) { first = n; break; }
+      }
     } else if (on("bsky.app") && /\/post\//.test(location.pathname)) {
       for (const it of document.querySelectorAll('[data-testid^="postThreadItem"]')) { const im = it.querySelector('img[src*="cdn.bsky.app/img/"]'); if (im) { first = im; break; } }
     } else if (on("reddit.com") && /\/comments\//.test(location.pathname)) {
@@ -250,7 +268,7 @@
       first = a && a.querySelector('img[srcset*="media.tumblr.com"], img[src*="media.tumblr.com"]');
     }
     const post = first && postImages(first);
-    return post ? post.imgs.map((im) => im.currentSrc || im.src) : [];
+    return post ? post.thumbs : [];
   }
   try {
     chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m && m.type === "postImgs") reply(pagePostImages()); });
@@ -265,7 +283,7 @@
       if (p >= 0) items.push(["one", `◻  Juste cette image (n° ${p + 1})`]);
       items.push(["pick", "☑  Choisir les images…"], ["-"], ["gif", "GIF  ·  animation"], ["mp4", "MP4  ·  animation"]);
     } else if (post) {
-      items = [["all", `▦  Toute la publication (${post.imgs.length})`], ["one", `◻  Juste cette image (n° ${post.i + 1})`], ["pick", "☑  Choisir les images…"], ["-"],
+      items = [["all", `▦  Toute la publication (${post.imgs.length})`], ["one", `◻  Juste ${post.imgs[post.i].tagName === "VIDEO" ? "celle-ci" : "cette image"} (n° ${post.i + 1})`], ["pick", "☑  Choisir lesquelles…"], ["-"],
         ...FORMATS.filter(([id]) => id !== "auto").map(([id, t]) => [id, id === "mp3" ? "♪  " + t + "  ·  audio" : "▶  " + t])];
     } else items = FORMATS.map(([id, t]) => [id, id === "auto" ? "✦  Auto" : id === "mp3" ? "♪  " + t + "  ·  audio" : "▶  " + t]);
     menu.innerHTML = items.map(([id, t]) => (id === "-" ? "<hr>" : `<button data-f="${id}">${t}</button>`)).join("");
@@ -362,8 +380,8 @@
       go.textContent = !sel.size ? "Télécharger" : sel.size === pages.length ? "Tout télécharger" : `Télécharger ${sel.size}`;
     };
     if (post) { // images déjà dans la page
-      pages = post.imgs.map((im) => ({ urls: { small: im.currentSrc || im.src } }));
-      pkr.querySelector(".pt").textContent = "Choisir les images de la publication";
+      pages = post.thumbs.map((t) => ({ urls: { small: t } }));
+      pkr.querySelector(".pt").textContent = "Choisir dans la publication";
     } else try {
       const r = await fetch(`/ajax/illust/${id}/pages`, { credentials: "include" });
       const d = await r.json();
