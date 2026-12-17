@@ -76,6 +76,7 @@ async function init() {
       });
     } catch {}
   }
+  try { $("#ver").textContent = "v" + chrome.runtime.getManifest().version; } catch {}
   // choix image par image, directement ici
   const pxId = isPx ? tab.url.match(/artworks\/(\d+)/)[1] : "";
   const sel = new Set();
@@ -118,11 +119,21 @@ async function init() {
   };
   $("#pkAll").onclick = () => { pages.forEach((p) => sel.add(p.i)); pkUpd(); };
   $("#pkNone").onclick = () => { sel.clear(); pkUpd(); };
-  $("#pkGo").onclick = () => {
+  // envoi direct à KasumiDL (sans passer par l'arrière-plan de l'extension : le choix arrive toujours)
+  $("#pkGo").onclick = async () => {
     $("#msg").textContent = "Envoi…";
-    chrome.runtime.sendMessage({ type: "download", url: tab.url, format: "auto", pages: [...sel].sort((a, b) => a - b), tabId: tab.id }, (r) => {
-      $("#msg").textContent = r && r.msg ? r.msg : "KasumiDL ne répond pas";
-    });
+    const pagesSel = [...sel].sort((a, b) => a - b);
+    let cookies = [];
+    try {
+      cookies = (await chrome.cookies.getAll({ url: tab.url })).map((c) => ({ domain: c.domain, path: c.path, name: c.name, value: c.value,
+        secure: c.secure, httpOnly: c.httpOnly, hostOnly: c.hostOnly, expirationDate: c.expirationDate || 0 }));
+    } catch {}
+    try {
+      const r = await fetch(API + "/api/add", { method: "POST", headers: { "X-ClipDL": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ text: tab.url, format: "auto", pages: pagesSel, explicit: true, cookies }) });
+      const d = await r.json();
+      $("#msg").textContent = d.added ? `${pagesSel.length} image${pagesSel.length > 1 ? "s" : ""} envoyée${pagesSel.length > 1 ? "s" : ""} à KasumiDL ✓` : "Déjà dans KasumiDL";
+    } catch { $("#msg").textContent = "KasumiDL ne répond pas"; }
   };
   $("#launchBtn").onclick = () => {
     $("#msg").textContent = "Lancement de KasumiDL… (accepte la demande de Chrome)";

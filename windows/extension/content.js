@@ -330,6 +330,7 @@
       msg.format = "auto";
       const post = !on("pixiv.net") && postImages(current);
       msg.pages = [post ? post.i : pixivPage(current)];
+      msg.type = "downloadSel";
     }
     if (format === "pick") { menu.hidden = true; openPicker(url, !on("pixiv.net") && postImages(current)); return; }
     menu.hidden = true;
@@ -390,9 +391,9 @@
       pkr.hidden = true;
       toast("Envoi à KasumiDL…");
       try {
-        chrome.runtime.sendMessage({ type: "download", url: sendUrl, format: "auto", pages: [...sel].sort((a, b) => a - b) }, (res) => {
-          if (chrome.runtime.lastError) return toast("Recharge la page (extension mise à jour).");
-          toast(res && res.msg ? res.msg : "KasumiDL ne répond pas");
+        chrome.runtime.sendMessage({ type: "downloadSel", url: sendUrl, format: "auto", pages: [...sel].sort((a, b) => a - b) }, (res) => {
+          if (chrome.runtime.lastError || !res) return toast("Extension à recharger : chrome://extensions › KasumiDL › ↻, puis recharge la page.");
+          toast(res.msg || "KasumiDL ne répond pas");
         });
       } catch { toast("Recharge la page (extension mise à jour)."); }
     };

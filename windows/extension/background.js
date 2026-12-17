@@ -46,6 +46,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     lastCtx.set(sender.tab.id, { best: msg.best, t: Date.now() });
     return;
   }
+  if (msg.type === "downloadSel") { // choix d'images : jamais toute la série si la liste se perd
+    if (!Array.isArray(msg.pages) || !msg.pages.length) { reply({ ok: false, msg: "Aucune image choisie" }); return; }
+    send(msg.url, "auto", sender.tab ? sender.tab.id : msg.tabId, { pages: msg.pages }).then(reply);
+    return true;
+  }
   if (msg.type === "download") {
     send(msg.url, msg.format || "auto", sender.tab ? sender.tab.id : msg.tabId, { pages: msg.pages, pick: msg.pick }).then(reply);
     return true;
