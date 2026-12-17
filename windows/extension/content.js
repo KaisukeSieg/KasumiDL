@@ -233,6 +233,28 @@
     const i = imgs.indexOf(el);
     return imgs.length >= 2 && i >= 0 ? { imgs, i } : null;
   }
+  // Publication de la page ouverte (pour la fenêtre de l'extension)
+  function pagePostImages() {
+    let first = null;
+    if (on("x.com") || on("twitter.com")) {
+      const id = (location.pathname.match(/\/status\/(\d+)/) || [])[1];
+      const a = id && document.querySelector(`a[href*="/status/${id}/photo/"]`);
+      first = a && a.querySelector("img");
+    } else if (on("bsky.app") && /\/post\//.test(location.pathname)) {
+      for (const it of document.querySelectorAll('[data-testid^="postThreadItem"]')) { const im = it.querySelector('img[src*="cdn.bsky.app/img/"]'); if (im) { first = im; break; } }
+    } else if (on("reddit.com") && /\/comments\//.test(location.pathname)) {
+      const p = document.querySelector("shreddit-post");
+      first = p && p.querySelector('gallery-carousel img, img[src*="preview.redd.it"], img[src*="i.redd.it"]');
+    } else if (on("tumblr.com") && /\/post\//.test(location.pathname)) {
+      const a = document.querySelector("article");
+      first = a && a.querySelector('img[srcset*="media.tumblr.com"], img[src*="media.tumblr.com"]');
+    }
+    const post = first && postImages(first);
+    return post ? post.imgs.map((im) => im.currentSrc || im.src) : [];
+  }
+  try {
+    chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m && m.type === "postImgs") reply(pagePostImages()); });
+  } catch {}
   // menu ▾ : sur Pixiv et les publications à plusieurs images, toute la série / juste celle-ci / choisir ; ailleurs, les formats
   function buildMenu() {
     let items;

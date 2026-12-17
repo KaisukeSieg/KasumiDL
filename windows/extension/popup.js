@@ -64,6 +64,18 @@ async function init() {
   // Pixiv : choisir les images de la série
   const isPx = ok && /pixiv\.net\/(en\/)?artworks\/\d+/.test(tab.url);
   $("#pxBtn").style.display = isPx ? "" : "none";
+  // autres sites (X, Bluesky, Reddit…) : la page ouverte nous donne les images de sa publication
+  let postPages = null;
+  if (ok && !isPx) {
+    try {
+      chrome.tabs.sendMessage(tab.id, { type: "postImgs" }, (r) => {
+        if (chrome.runtime.lastError || !r || r.length < 2) return;
+        postPages = r.map((t, i) => ({ i, t }));
+        $("#pxBtn").textContent = `▦ Choisir les images de la publication (${r.length})…`;
+        $("#pxBtn").style.display = "";
+      });
+    } catch {}
+  }
   // choix image par image, directement ici
   const pxId = isPx ? tab.url.match(/artworks\/(\d+)/)[1] : "";
   const sel = new Set();
@@ -79,10 +91,13 @@ async function init() {
     $("#pick").hidden = !open;
     if (!open || pages.length) return;
     try {
-      const r = await fetch(API + "/api/pixiv/pages?id=" + pxId, { headers: { "X-ClipDL": "1" } });
-      const d = await r.json();
-      if (d.error || !d.pages || !d.pages.length) { $("#pkInfo").textContent = d.error || "Aucune image trouvée"; return; }
-      pages = d.pages;
+      if (postPages) pages = postPages;
+      else {
+        const r = await fetch(API + "/api/pixiv/pages?id=" + pxId, { headers: { "X-ClipDL": "1" } });
+        const d = await r.json();
+        if (d.error || !d.pages || !d.pages.length) { $("#pkInfo").textContent = d.error || "Aucune image trouvée"; return; }
+        pages = d.pages;
+      }
       if (pages.length === 1) { $("#pkInfo").textContent = "Une seule image dans cette œuvre"; }
       const g = $("#pkGrid"); g.innerHTML = "";
       let last = -1;
@@ -90,7 +105,7 @@ async function init() {
         const el = document.createElement("div");
         el.className = "pki"; el.dataset.i = p.i; el.style.animationDelay = Math.min(p.i, 16) * 15 + "ms";
         el.innerHTML = `<img loading="lazy" alt=""><span class="n">${p.i + 1}</span><span class="ck">✓</span>`;
-        el.querySelector("img").src = API + "/api/pxthumb?u=" + encodeURIComponent(p.t);
+        el.querySelector("img").src = postPages ? p.t : API + "/api/pxthumb?u=" + encodeURIComponent(p.t);
         el.onclick = (e) => {
           if (e.shiftKey && last >= 0) { const on = !sel.has(p.i); for (let k = Math.min(last, p.i); k <= Math.max(last, p.i); k++) on ? sel.add(k) : sel.delete(k); }
           else sel.has(p.i) ? sel.delete(p.i) : sel.add(p.i);
