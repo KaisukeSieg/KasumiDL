@@ -736,7 +736,10 @@ func (a *App) runPixiv(ctx context.Context, j *Job, o jobOpts, ff string) ([]str
 		a.mu.Lock()
 		pick, sel := j.pxPick, append([]int(nil), j.PxSel...)
 		a.mu.Unlock()
-		if pick && len(sel) == 0 && len(thumbs) == len(urls) {
+		if pick && len(sel) == 0 {
+			if len(thumbs) != len(urls) { // jamais « tout » à la place d'un choix
+				return nil, "Impossible de lire les images de la série pour les choisir : réessaie, ou choisis-les depuis l'extension."
+			}
 			a.update(j, func() { j.PxPages, j.choosing = thumbs, true })
 			return nil, ""
 		}
