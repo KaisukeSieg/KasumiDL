@@ -214,28 +214,24 @@
       // X : photos, GIF et vidéos du tweet, dans l'ordre de la publication (sans ceux d'un tweet cité)
       const art = el.closest("article"), id = ((bestUrl(el) || "").match(/\/status\/(\d+)/) || [])[1];
       if (!art || !id) return null;
-      const quoted = (n) => {
+      // X a retiré ses repères (data-testid) : on prend les vrais médias du tweet, dans l'ordre de la page
+      const isMedia = (n) => n.tagName === "VIDEO" ? true : /pbs\.twimg\.com\/(media|tweet_video_thumb|amplify_video_thumb|ext_tw_video_thumb)\//.test(n.currentSrc || n.src || "");
+      const otherTweet = (n) => { // média d'un tweet cité (lien vers un autre statut)
         for (let p = n.parentElement; p && p !== art; p = p.parentElement) {
-          if (!p.matches('[role="link"]')) continue;
-          const t = p.querySelector('a[href*="/status/"] time');
-          const h = t && t.closest("a").getAttribute("href");
-          if (h && !h.includes(`/status/${id}`)) return true;
+          const h = (p.matches("a[href]") && p.getAttribute("href")) || "";
+          if (/\/status\/\d+/.test(h) && !h.includes(`/status/${id}`)) return true;
         }
         return false;
       };
-      const boxes = [...art.querySelectorAll('[data-testid="tweetPhoto"], [data-testid="videoPlayer"]')]
-        .filter((b) => !b.parentElement.closest('[data-testid="tweetPhoto"], [data-testid="videoPlayer"]') && !quoted(b));
-      // un élément par case (photo, GIF ou vidéo), même si X n'a pas encore chargé la vidéo d'un GIF hors écran
-      const imgs = [], thumbs = [], kinds = [];
-      for (const b of boxes) {
-        const v = b.querySelector("video"), im = b.querySelector("img");
-        const bg = [...b.querySelectorAll("[style*='background-image']")].map((d) => (d.style.backgroundImage.match(/url\("?([^")]+)"?\)/) || [])[1]).find(Boolean);
-        const gif = !!v || /tweet_video_thumb|video_thumb/.test((im && im.src) || bg || "");
-        imgs.push(b); kinds.push(gif ? "video" : "img");
-        thumbs.push((v && v.poster) || (im && (im.currentSrc || im.src)) || bg || "");
-      }
-      const i = boxes.findIndex((b) => b.contains(el));
-      return imgs.length >= 2 && i >= 0 ? { imgs, thumbs, kinds, i } : null;
+      const nearVideo = (n) => { let p = n; for (let k = 0; k < 4 && p; k++) { p = p.parentElement; if (p && p.querySelector("video")) return true; } return false; };
+      const cands = [...art.querySelectorAll("video, img")].filter((n) => isMedia(n) && !otherTweet(n) && !(n.tagName === "IMG" && nearVideo(n)));
+      if (cands.length < 2) return null;
+      const imgs = cands, kinds = cands.map((n) => (n.tagName === "VIDEO" || /video_thumb/.test(n.src) ? "video" : "img"));
+      const thumbs = cands.map((n) => (n.tagName === "VIDEO" ? n.poster : n.currentSrc || n.src));
+      // case survolée : le média dont un ancêtre proche contient l'élément sous la souris (souvent un aperçu par-dessus)
+      let i = cands.indexOf(el), best = 9;
+      if (i < 0) cands.forEach((c, k) => { let p = c; for (let lv = 0; lv < 5 && p; lv++, p = p.parentElement) { if (p.contains(el) && lv < best) { best = lv; i = k; } } });
+      return i >= 0 ? { imgs, thumbs, kinds, i } : null;
     }
     else if (on("bsky.app")) { box = el.closest('[data-testid^="feedItem"], [data-testid^="postThreadItem"]'); sel = 'img[src*="cdn.bsky.app/img/"]'; }
     else if (on("reddit.com")) { box = el.closest("shreddit-post"); sel = 'gallery-carousel img, img[src*="preview.redd.it"], img[src*="i.redd.it"]'; }
@@ -256,7 +252,7 @@
     if (on("x.com") || on("twitter.com")) {
       const id = (location.pathname.match(/\/status\/(\d+)/) || [])[1];
       for (const art of document.querySelectorAll("article")) {
-        const n = art.querySelector('[data-testid="tweetPhoto"] img, [data-testid="tweetPhoto"] video, [data-testid="videoPlayer"] video');
+        const n = art.querySelector('video, img[src*="pbs.twimg.com/media/"], img[src*="video_thumb/"]');
         if (n && id && (bestUrl(n) || "").includes(`/status/${id}`)) { first = n; break; }
       }
     } else if (on("bsky.app") && /\/post\//.test(location.pathname)) {
