@@ -155,8 +155,8 @@ func (a *App) seriesScan() []*seriesPlan {
 		var t int64
 		if j := meta[key]; j != nil {
 			name, site, title, uploader, url, t = postFolderName(j), j.Site, j.Title, j.Uploader, j.URL, j.Time
-			if m := postIDRe.FindAllString(j.URL, -1); len(m) > 0 {
-				id = m[len(m)-1]
+			if pid := postID(j.URL); pid != "" {
+				id = pid
 			}
 		} else {
 			stem := fl[0].stem
@@ -193,8 +193,9 @@ func (a *App) seriesScan() []*seriesPlan {
 				baseDir, best = d, n
 			}
 		}
-		// déjà rangée : toutes dans un dossier qui porte le numéro du post
-		if len(dirs) == 1 && id != "" && strings.Contains(filepath.Base(baseDir), id) {
+		// déjà rangée : toutes dans un même dossier qui porte le numéro du post ou le nom de la série
+		// (les dossiers faits avant la 5.4.4 pouvaient avoir perdu le numéro, coupé quand le titre était long)
+		if len(dirs) == 1 && alreadySeriesDir(filepath.Base(baseDir), name, id) {
 			continue
 		}
 		var files []string
@@ -225,6 +226,22 @@ func (a *App) seriesScan() []*seriesPlan {
 	}
 	seriesMu.Unlock()
 	return plans
+}
+
+func alreadySeriesDir(dir, name, id string) bool {
+	if id != "" && strings.Contains(dir, id) {
+		return true
+	}
+	if dir == name {
+		return true
+	}
+	// même début de nom (au moins 20 caractères) : c'est le dossier de cette série, avec un nom coupé
+	d, n := []rune(strings.TrimSuffix(dir, "…")), []rune(name)
+	k := 0
+	for k < len(d) && k < len(n) && d[k] == n[k] {
+		k++
+	}
+	return k >= 20 || (k == len(d) && k >= 8)
 }
 
 // Nom du site d'après le chemin (…\Pixiv\…, …\Twitter\…).

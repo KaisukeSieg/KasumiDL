@@ -84,17 +84,27 @@ func postFolderName(j *Job) string {
 	if up := strings.TrimSpace(strings.TrimPrefix(j.Uploader, "@")); up != "" && !strings.Contains(strings.ToLower(title), strings.ToLower(up)) {
 		name = up + " - " + title
 	}
-	path := j.URL
-	if i := strings.IndexAny(path, "?#"); i >= 0 {
-		path = path[:i]
+	suffix := ""
+	if id := postID(j.URL); id != "" && !strings.Contains(name, id) {
+		suffix = " (" + id + ")"
 	}
-	if ids := postIDRe.FindAllString(path, -1); len(ids) > 0 {
-		id := ids[len(ids)-1]
-		if !strings.Contains(name, id) {
-			name += " (" + id + ")"
-		}
+	// le numéro du post doit toujours rester entier à la fin (c'est lui qui reconnaît la série)
+	name = sanitizeName(name, 200)
+	if budget := 90 - len([]rune(suffix)); len([]rune(name)) > budget {
+		name = strings.TrimSpace(string([]rune(name)[:budget-1])) + "…"
 	}
-	return sanitizeName(name, 90)
+	return name + suffix
+}
+
+// Numéro du post dans l'adresse (dernier groupe d'au moins 5 chiffres, hors paramètres).
+func postID(u string) string {
+	if i := strings.IndexAny(u, "?#"); i >= 0 {
+		u = u[:i]
+	}
+	if ids := postIDRe.FindAllString(u, -1); len(ids) > 0 {
+		return ids[len(ids)-1]
+	}
+	return ""
 }
 
 // Plusieurs images d'un même téléchargement → elles vont ensemble dans un dossier à leur nom.
