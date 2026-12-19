@@ -229,7 +229,19 @@ const showVol = on => { clearTimeout(volT); if(on) $("#volpop").hidden = false; 
 $(".vol").addEventListener("mouseenter", () => showVol(true));
 $(".vol").addEventListener("mouseleave", () => showVol(false));
 $("#vol").onclick = () => { if(T) T.muted = !T.muted; draw(); cmd("mute"); };
-$(".vol").addEventListener("wheel", e => { e.preventDefault(); if(!T) return; T.volume = Math.max(0, Math.min(100, (T.volume||0) + (e.deltaY < 0 ? 5 : -5))); T.muted = false; draw(); sendVol(T.volume); }, {passive:false});
+// Molette : on part du volume qu'on vient de régler, pas de celui que la page renvoie (il arrive en retard
+// pendant la transition, et le reprendre faisait redescendre le son alors qu'on montait).
+let volWant = null, volHoldUntil = 0, wheelAcc = 0;
+const holdVol = v => { volWant = v; volHoldUntil = Date.now() + 1500; };
+$(".vol").addEventListener("wheel", e => {
+  e.preventDefault(); if(!T || !e.deltaY) return;
+  wheelAcc += e.deltaY; // pavé tactile : petits pas cumulés, un cran de souris = un pas
+  if(Math.abs(wheelAcc) < 30 && Math.abs(e.deltaY) < 30) return;
+  const step = wheelAcc < 0 ? 5 : -5; wheelAcc = 0;
+  const base = volWant !== null && Date.now() < volHoldUntil ? volWant : (T.volume || 0);
+  const v = Math.max(0, Math.min(100, base + step));
+  holdVol(v); T.volume = v; T.muted = false; draw(); sendVol(v);
+}, {passive:false});
 // Le son suit le curseur pendant qu'on le fait glisser (envoi ~25 fois par seconde, la page lisse le reste).
 let volLast = 0, volPend = null, volSendT = 0;
 function sendVol(v){
@@ -238,8 +250,8 @@ function sendVol(v){
   const flush = () => { if(volPend == null) return; volLast = Date.now(); cmd("volume", volPend); volPend = null; };
   if(wait <= 0) flush(); else volSendT = setTimeout(flush, wait);
 }
-$("#volr").oninput = e => { const v = Number(e.target.value); if(T){ T.volume = v; T.muted = false; } draw(); sendVol(v); };
-$("#volr").onchange = e => sendVol(Number(e.target.value));
+$("#volr").oninput = e => { const v = Number(e.target.value); holdVol(v); if(T){ T.volume = v; T.muted = false; } draw(); sendVol(v); };
+$("#volr").onchange = e => { const v = Number(e.target.value); holdVol(v); sendVol(v); };
 
 // ---------------------------------------------------------------- couleur dominante de la pochette
 function accentFrom(url){
@@ -339,6 +351,8 @@ async function poll(){
     if(nt && T && Date.now() < SB.hold){ const want = pos(); if(nt.id !== T.id || Math.abs(nt.position - want) < 2.5) SB.hold = 0; else nt.position = want; }
     const np = nt ? nt.position : 0;
     if(nt && Date.now() < playHold && playWant !== null){ if(nt.playing === playWant) playHold = 0; else nt.playing = playWant; }
+    // juste après un réglage du son : on garde la valeur choisie tant que la page ne l'a pas rattrapée
+    if(nt && volWant !== null){ if(Date.now() >= volHoldUntil || Math.abs((nt.volume ?? 0) - volWant) <= 1) volWant = null; else { nt.volume = volWant; nt.muted = false; } }
     if(!T || !nt || np !== lastPos || nt.id !== T.id || nt.playing !== T.playing){ lastPos = np; at = Date.now(); T = nt; }
     else { const keep = at; T = nt; at = keep; }
     qOpen = !!S.expanded;
