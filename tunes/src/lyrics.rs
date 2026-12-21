@@ -27,29 +27,53 @@ pub fn fetch(t: &Track) -> Lyrics {
     }
     let mut found: Option<Value> = req.call().ok().and_then(|r| r.into_json::<Value>().ok()).filter(|v: &Value| has(v));
 
-    // 2) recherche plus large. Des paroles synchronisées ne servent que si leur durée colle au morceau
-    //    (±3 s) : une version live, remix ou longue a d'autres temps, et la synchro serait décalée.
-    //    Sinon on garde le texte seul, sans synchro, plutôt qu'un défilement faux.
+    // 2) recherche plus large, sur plusieurs formulations. YouTube Music écrit « A et B » là où LRCLIB a
+    //    « A x B », « A, B » ou juste « A » : on compare donc artiste par artiste, et il en faut au moins un
+    //    en commun (sinon on tomberait sur des reprises de même durée). Des paroles synchronisées ne
+    //    servent que si leur durée colle au morceau (±3 s) ; sinon on garde le texte seul.
     let mut plain_only = false;
     if found.is_none() {
-        for title in search_titles(&t.title) {
-            let q = agent.get("https://lrclib.net/api/search").query("track_name", &title).query("artist_name", &t.artist);
+        let artists = split_artists(&t.artist);
+        let main = artists.first().cloned().unwrap_or_default();
+        let titles = search_titles(&t.title);
+        let base = titles.last().cloned().unwrap_or_default();
+        let mut queries: Vec<Vec<(&str, String)>> = vec![];
+        for ti in &titles {
+            queries.push(vec![("track_name", ti.clone()), ("artist_name", t.artist.clone())]);
+            if main != t.artist {
+                queries.push(vec![("track_name", ti.clone()), ("artist_name", main.clone())]);
+            }
+        }
+        queries.push(vec![("q", format!("{} {}", base, main))]);
+        queries.push(vec![("track_name", base.clone())]);
+        let gap = |v: &Value| (v["duration"].as_f64().unwrap_or(0.0) - t.duration).abs();
+        let same_artist = |v: &Value| {
+            let theirs = v["artistName"].as_str().unwrap_or("").to_lowercase();
+            artists.iter().any(|a| !a.is_empty() && theirs.contains(&a.to_lowercase()))
+        };
+        let synced_ok = |v: &Value| !v["syncedLyrics"].as_str().unwrap_or("").is_empty() && (t.duration <= 0.0 || gap(v) <= 3.0);
+        let mut plain_pick: Option<Value> = None;
+        for qs in queries {
+            let mut q = agent.get("https://lrclib.net/api/search");
+            for (k, v) in &qs {
+                q = q.query(k, v);
+            }
             let list = match q.call().ok().and_then(|r| r.into_json::<Value>().ok()) {
                 Some(Value::Array(l)) => l,
                 _ => continue,
             };
-            let gap = |v: &Value| (v["duration"].as_f64().unwrap_or(0.0) - t.duration).abs();
-            let synced_ok = |v: &Value| !v["syncedLyrics"].as_str().unwrap_or("").is_empty() && (t.duration <= 0.0 || gap(v) <= 3.0);
-            if let Some(v) = list.iter().filter(|v| synced_ok(*v)).min_by_key(|v| (gap(*v) * 10.0) as i64) {
-                found = Some(v.clone());
+            let mine: Vec<&Value> = list.iter().filter(|v| same_artist(*v) && has(*v)).collect();
+            if let Some(v) = mine.iter().filter(|v| synced_ok(**v)).min_by_key(|v| (gap(**v) * 10.0) as i64) {
+                found = Some((*v).clone());
                 break;
             }
-            if found.is_none() {
-                if let Some(v) = list.iter().filter(|v| has(*v)).min_by_key(|v| (gap(*v) * 10.0) as i64) {
-                    found = Some(v.clone());
-                    plain_only = true;
-                }
+            if plain_pick.is_none() {
+                plain_pick = mine.iter().min_by_key(|v| (gap(**v) * 10.0) as i64).map(|v| (*v).clone());
             }
+        }
+        if found.is_none() && plain_pick.is_some() {
+            found = plain_pick;
+            plain_only = true;
         }
     }
 
@@ -68,6 +92,33 @@ pub fn fetch(t: &Track) -> Lyrics {
         }
     }
     out
+}
+
+// « MAN WITH A MISSION et milet », « A & B », « A, B feat. C » → chaque artiste à part.
+fn split_artists(artist: &str) -> Vec<String> {
+    let mut parts = vec![artist.to_string()];
+    for sep in [" et ", " & ", ", ", " x ", " × ", " feat. ", " feat ", " ft. "] {
+        parts = parts
+            .iter()
+            .flat_map(|p| {
+                let low = p.to_lowercase();
+                if low.len() != p.len() {
+                    return vec![p.clone()]; // casse non ASCII : on ne découpe pas (indices différents)
+                }
+                let mut out = vec![];
+                let mut rest = p.as_str();
+                let mut lr = low.as_str();
+                while let Some(i) = lr.find(sep) {
+                    out.push(rest[..i].to_string());
+                    rest = &rest[i + sep.len()..];
+                    lr = &lr[i + sep.len()..];
+                }
+                out.push(rest.to_string());
+                out
+            })
+            .collect();
+    }
+    parts.into_iter().map(|p| p.trim().to_string()).filter(|p| p.chars().count() >= 2).collect()
 }
 
 // Titre tel quel, puis sans les mentions de version (« (Live) », « - Live at… », « [Remastered] »…),
