@@ -53,6 +53,7 @@ pub fn fetch(t: &Track) -> Lyrics {
         };
         let synced_ok = |v: &Value| !v["syncedLyrics"].as_str().unwrap_or("").is_empty() && (t.duration <= 0.0 || gap(v) <= 3.0);
         let mut plain_pick: Option<Value> = None;
+        let mut others: Vec<Value> = vec![]; // résultats d'un autre artiste (gardés pour le dernier recours)
         for qs in queries {
             let mut q = agent.get("https://lrclib.net/api/search");
             for (k, v) in &qs {
@@ -63,12 +64,31 @@ pub fn fetch(t: &Track) -> Lyrics {
                 _ => continue,
             };
             let mine: Vec<&Value> = list.iter().filter(|v| same_artist(*v) && has(*v)).collect();
+            others.extend(list.iter().filter(|v| !same_artist(*v) && synced_ok(*v)).cloned());
             if let Some(v) = mine.iter().filter(|v| synced_ok(**v)).min_by_key(|v| (gap(**v) * 10.0) as i64) {
                 found = Some((*v).clone());
                 break;
             }
             if plain_pick.is_none() {
                 plain_pick = mine.iter().min_by_key(|v| (gap(**v) * 10.0) as i64).map(|v| (*v).clone());
+            }
+        }
+        // Dernier recours : artiste écrit dans une autre langue (« Houshou Marine » / « 宝鐘マリン »).
+        // On accepte seulement le même titre, à 1 s près, et le même album ou une seule version possible.
+        if found.is_none() && t.duration > 0.0 {
+            let norm = |x: &str| x.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+            let close: Vec<&Value> = others
+                .iter()
+                .filter(|v| norm(v["trackName"].as_str().unwrap_or("")) == norm(&base) && gap(*v) <= 1.0)
+                .collect();
+            let same_album = close.iter().find(|v| !t.album.is_empty() && norm(v["albumName"].as_str().unwrap_or("")) == norm(&t.album));
+            let mut artists_seen: Vec<String> = close.iter().map(|v| norm(v["artistName"].as_str().unwrap_or(""))).collect();
+            artists_seen.sort();
+            artists_seen.dedup();
+            if let Some(v) = same_album {
+                found = Some((*v).clone());
+            } else if artists_seen.len() == 1 {
+                found = close.first().map(|v| (*v).clone());
             }
         }
         if found.is_none() && plain_pick.is_some() {
