@@ -347,6 +347,7 @@
 #kt-lyrics .h span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #kt-lyrics .h button{background:transparent;border:0;color:#cbb;font-size:15px;cursor:pointer;border-radius:8px;padding:2px 7px}
 #kt-lyrics .h button:hover{background:rgba(255,255,255,.1)}
+#kt-lyrics .h .off{color:#cbb;font-size:11.5px;font-weight:600;min-width:34px;text-align:center}
 #kt-lyrics .b{overflow:auto;padding:6px 18px 22px;scroll-behavior:smooth}
 #kt-lyrics .l{color:rgba(255,255,255,.42);font-size:18px;line-height:1.45;font-weight:650;padding:5px 0;transition:color .25s,transform .25s;transform-origin:left;cursor:pointer}
 #kt-lyrics .l.on{color:#fff;transform:scale(1.04);text-shadow:0 0 18px var(--kt-a1,#F07A1E)}
@@ -369,6 +370,9 @@
     panel = el("div", { id: "kt-lyrics", hidden: "" }, [
       el("div", { class: "h" }, [
         head,
+        el("button", { title: "Paroles en retard : les avancer de 0,5 s", text: "−", onclick: () => lyShift(-0.5) }),
+        offEl = el("small", { class: "off", title: "Décalage des paroles pour ce morceau" }),
+        el("button", { title: "Paroles en avance : les retarder de 0,5 s", text: "+", onclick: () => lyShift(0.5) }),
         el("button", { title: "Recharger", text: "↻", onclick: () => send("kt-cmd", { cmd: "lyrics" }) }),
         el("button", { title: "Fermer", text: "✕", onclick: () => toggleLyrics(false) }),
       ]),
@@ -376,14 +380,25 @@
     ]);
     document.body.appendChild(panel);
   }
+  // Décalage réglable à la main, mémorisé par morceau (paroles un peu en avance ou en retard)
+  let offEl = null;
+  const lyKey = () => "kt-lyoff-" + (lyrics.key || "");
+  function lyOff() { try { return Number(localStorage.getItem(lyKey())) || 0; } catch (e) { return 0; } }
+  function lyShowOff() { if (offEl) { const o = lyOff(); offEl.textContent = o ? (o > 0 ? "+" : "") + o.toFixed(1).replace(".", ",") + " s" : ""; } }
+  function lyShift(d) {
+    const o = Math.round((lyOff() + d) * 10) / 10;
+    try { o ? localStorage.setItem(lyKey(), String(o)) : localStorage.removeItem(lyKey()); } catch (e) {}
+    lyShowOff(); current = -2; const v = video(); if (v) syncLyrics(v.currentTime);
+  }
   function renderLyrics() {
+    lyShowOff();
     if (!body) return;
     while (body.firstChild) body.removeChild(body.firstChild);
     current = -1;
     const s = state();
     head.textContent = s.title ? `${s.title} · ${s.artist}` : "Paroles";
     if (lyrics.status === "loading") body.appendChild(el("div", { class: "m", text: "Recherche des paroles…" }));
-    else if (lyrics.status === "ok") lyrics.synced.forEach((ln) => body.appendChild(el("div", { class: "l", text: ln.text || "♪", onclick: () => cmd("seek", ln.t) })));
+    else if (lyrics.status === "ok") lyrics.synced.forEach((ln) => body.appendChild(el("div", { class: "l", text: ln.text || "♪", onclick: () => cmd("seek", Math.max(0, ln.t + lyOff())) })));
     else if (lyrics.status === "plain") body.appendChild(el("div", { class: "p", text: lyrics.plain }));
     else body.appendChild(el("div", { class: "m", text: "Pas de paroles trouvées pour ce morceau." }));
     const v = video();
@@ -392,7 +407,7 @@
   function syncLyrics(t) {
     if (!panel || panel.hidden || lyrics.status !== "ok" || !body) return;
     let i = -1;
-    for (let k = 0; k < lyrics.synced.length; k++) { if (lyrics.synced[k].t <= t + 0.25) i = k; else break; }
+    for (let k = 0; k < lyrics.synced.length; k++) { if (lyrics.synced[k].t + lyOff() <= t + 0.25) i = k; else break; }
     if (i === current) return;
     current = i;
     const rows = body.children;
@@ -881,7 +896,7 @@
       else {
         if (!lyrics.status || lyrics.key !== s.id) send("kt-cmd", { cmd: "lyrics" });
         const box = el("div", { class: "kh-lyr" });
-        if (lyrics.status === "ok") lyrics.synced.forEach((ln) => box.appendChild(el("div", { class: "l", text: ln.text || "♪", onclick: () => cmd("seek", ln.t) })));
+        if (lyrics.status === "ok") lyrics.synced.forEach((ln) => box.appendChild(el("div", { class: "l", text: ln.text || "♪", onclick: () => cmd("seek", Math.max(0, ln.t + lyOff())) })));
         else if (lyrics.status === "plain") box.appendChild(el("div", { class: "p", text: lyrics.plain }));
         else box.appendChild(el("div", { class: "kh-msg", text: lyrics.status === "loading" || !lyrics.status ? "Recherche des paroles…" : "Pas de paroles trouvées pour ce morceau." }));
         pane.appendChild(box);
@@ -955,7 +970,7 @@
     N.like.classList.toggle("on", s.liked === "LIKE"); N.dis.classList.toggle("on", s.liked === "DISLIKE");
     if (N.lyrBox && lyrics.status === "ok") {
       let i = -1;
-      for (let k = 0; k < lyrics.synced.length; k++) { if (lyrics.synced[k].t <= s.position + 0.25) i = k; else break; }
+      for (let k = 0; k < lyrics.synced.length; k++) { if (lyrics.synced[k].t + lyOff() <= s.position + 0.25) i = k; else break; }
       if (i !== N.cur_i) {
         N.cur_i = i;
         const rows = N.lyrBox.children;

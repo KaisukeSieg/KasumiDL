@@ -27,30 +27,68 @@ pub fn fetch(t: &Track) -> Lyrics {
     }
     let mut found: Option<Value> = req.call().ok().and_then(|r| r.into_json::<Value>().ok()).filter(|v: &Value| has(v));
 
-    // 2) recherche plus large, en préférant les paroles synchronisées à la bonne durée
+    // 2) recherche plus large. Des paroles synchronisées ne servent que si leur durée colle au morceau
+    //    (±3 s) : une version live, remix ou longue a d'autres temps, et la synchro serait décalée.
+    //    Sinon on garde le texte seul, sans synchro, plutôt qu'un défilement faux.
+    let mut plain_only = false;
     if found.is_none() {
-        let q = agent.get("https://lrclib.net/api/search").query("track_name", &t.title).query("artist_name", &t.artist);
-        if let Ok(r) = q.call() {
-            if let Ok(Value::Array(list)) = r.into_json::<Value>() {
-                let score = |v: &Value| {
-                    let synced = !v["syncedLyrics"].as_str().unwrap_or("").is_empty();
-                    let d = (v["duration"].as_f64().unwrap_or(0.0) - t.duration).abs();
-                    (if synced { 0 } else { 100_000 }) + (d * 10.0) as i64
-                };
-                found = list.iter().filter(|v| has(*v)).min_by_key(|v| score(*v)).cloned();
+        for title in search_titles(&t.title) {
+            let q = agent.get("https://lrclib.net/api/search").query("track_name", &title).query("artist_name", &t.artist);
+            let list = match q.call().ok().and_then(|r| r.into_json::<Value>().ok()) {
+                Some(Value::Array(l)) => l,
+                _ => continue,
+            };
+            let gap = |v: &Value| (v["duration"].as_f64().unwrap_or(0.0) - t.duration).abs();
+            let synced_ok = |v: &Value| !v["syncedLyrics"].as_str().unwrap_or("").is_empty() && (t.duration <= 0.0 || gap(v) <= 3.0);
+            if let Some(v) = list.iter().filter(|v| synced_ok(*v)).min_by_key(|v| (gap(*v) * 10.0) as i64) {
+                found = Some(v.clone());
+                break;
+            }
+            if found.is_none() {
+                if let Some(v) = list.iter().filter(|v| has(*v)).min_by_key(|v| (gap(*v) * 10.0) as i64) {
+                    found = Some(v.clone());
+                    plain_only = true;
+                }
             }
         }
     }
 
     if let Some(v) = found {
-        let synced = parse_lrc(v["syncedLyrics"].as_str().unwrap_or(""));
+        let synced = if plain_only { vec![] } else { parse_lrc(v["syncedLyrics"].as_str().unwrap_or("")) };
         out.plain = v["plainLyrics"].as_str().unwrap_or("").to_string();
+        if out.plain.is_empty() {
+            // texte seul tiré des paroles synchronisées (sans les [mm:ss])
+            out.plain = parse_lrc(v["syncedLyrics"].as_str().unwrap_or("")).into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
+        }
         if !synced.is_empty() {
             out.synced = synced;
             out.status = "ok".into();
         } else if !out.plain.is_empty() {
             out.status = "plain".into();
         }
+    }
+    out
+}
+
+// Titre tel quel, puis sans les mentions de version (« (Live) », « - Live at… », « [Remastered] »…),
+// pour retrouver au moins le texte quand la version live n'existe pas sur LRCLIB.
+fn search_titles(title: &str) -> Vec<String> {
+    let mut out = vec![title.to_string()];
+    let mut base = title.to_string();
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        while let (Some(a), Some(b)) = (base.find(open), base.rfind(close)) {
+            if b <= a {
+                break;
+            }
+            base.replace_range(a..=b, "");
+        }
+    }
+    if let Some(i) = base.find(" - ") {
+        base.truncate(i);
+    }
+    let base = base.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !base.is_empty() && base != title {
+        out.push(base);
     }
     out
 }
