@@ -6,7 +6,8 @@
   if (window.top !== window || window.__kt) return;
   const BOOT = window.__KT_BOOT || {};
   const PORT = BOOT.port || 13091;
-  let opts = { lyrics: BOOT.lyrics !== false, dl: BOOT.dl !== false };
+  const BO = BOOT.opts || BOOT; // anciennes versions : options à plat dans BOOT
+  let opts = { lyrics: BO.lyrics !== false, dl: BO.dl !== false, level: BO.level !== false };
   let css = BOOT.css || "";
   let ipcOK = true;
 
@@ -54,6 +55,46 @@
 
   // ---------------------------------------------------------------- morceau en cours
   function video() { return $("video"); }
+
+  // ---------------------------------------------------------------- volume égal entre les morceaux
+  // Compresseur Web Audio branché sur la vidéo du lecteur (flux MSE, donc lisible par la page).
+  // Une fois branchée, la vidéo ne sort plus que par ce graphe : on ne le crée que si le contexte audio
+  // tourne vraiment, sinon on aurait du silence. Désactivé = on contourne le compresseur sans débrancher.
+  const leveler = { ctx: null, nodes: new WeakMap(), cur: null };
+  function levelApply() {
+    const v = video();
+    if (!v) return;
+    let n = leveler.nodes.get(v);
+    if (!n) {
+      if (!opts.level) return; // jamais branché tant que l'option est coupée
+      try {
+        if (!leveler.ctx) leveler.ctx = new AudioContext();
+        const ctx = leveler.ctx;
+        if (ctx.state !== "running") { ctx.resume().then(levelApply, () => {}); return; }
+        const src = ctx.createMediaElementSource(v);
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -20; comp.knee.value = 20; comp.ratio.value = 3;
+        comp.attack.value = 0.005; comp.release.value = 0.3;
+        const gain = ctx.createGain(); gain.gain.value = 2; // +6 dB : remonte les titres calmes, les forts restent sous la barre
+        const lim = ctx.createDynamicsCompressor(); // garde-fou : jamais de saturation après le gain
+        lim.threshold.value = -1; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.1;
+        comp.connect(gain).connect(lim).connect(ctx.destination);
+        n = { src, comp, on: null };
+        leveler.nodes.set(v, n);
+      } catch (e) { return; }
+    }
+    if (n.on === opts.level) return;
+    try {
+      n.src.disconnect();
+      n.src.connect(opts.level ? n.comp : leveler.ctx.destination);
+      n.on = opts.level;
+    } catch (e) {}
+  }
+  // Chrome ne laisse démarrer l'audio qu'après un geste : premier clic ou touche = on branche.
+  const levelWake = () => { if (leveler.ctx && leveler.ctx.state !== "running") leveler.ctx.resume().then(levelApply, () => {}); else levelApply(); };
+  window.addEventListener("pointerdown", levelWake, true);
+  window.addEventListener("keydown", levelWake, true);
+  document.addEventListener("play", () => { if (leveler.ctx && leveler.ctx.state !== "running") leveler.ctx.resume().catch(() => {}); levelApply(); }, true);
   let ramping = false, rampTarget = 0; // fondu de volume en cours (voir rampVolume)
   let lastSet = null, userVolAt = 0, lastVolTrack = ""; // dernier volume réglé par KasumiTunes (voir guardVol)
   function state() {
@@ -1187,7 +1228,7 @@
     cmd,
     toast,
     theme(c) { css = c || ""; style("kt-theme", css); scrub(); },
-    options(o) { opts = Object.assign(opts, o || {}); ensureButtons(); if (!opts.lyrics && panel) panel.hidden = true; },
+    options(o) { opts = Object.assign(opts, o || {}); ensureButtons(); levelApply(); if (!opts.lyrics && panel) panel.hidden = true; },
     lyrics(l) {
       lyrics = Object.assign({ status: "", synced: [], plain: "", key: "" }, l || {});
       if (panel && !panel.hidden) renderLyrics();

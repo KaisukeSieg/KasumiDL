@@ -20,7 +20,7 @@ mod theme;
 mod updater;
 
 use serde_json::{json, Value};
-use state::{Shared, St, Track};
+use state::{Settings, Shared, St, Track};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -442,13 +442,18 @@ pub fn on_state(app: &AppHandle, st: &St, mut t: Track) {
 
 // ------------------------------------------------------------------ réglages
 
+// Options lues par inject.js (au démarrage, au chargement de page et à chaque changement de réglage).
+fn page_opts(s: &Settings) -> Value {
+    json!({ "lyrics": s.lyrics, "dl": s.kasumidl, "level": s.level })
+}
+
 pub fn apply_settings(app: &AppHandle, st: &St) {
     let (s, t, dir) = match st.lock() {
         Ok(g) => (g.settings.clone(), g.track.clone(), g.data_dir.clone()),
         Err(_) => return,
     };
     page_call(app, "theme", &json!(theme::css(&s, &dir)));
-    page_call(app, "options", &json!({ "lyrics": s.lyrics, "dl": s.kasumidl }));
+    page_call(app, "options", &page_opts(&s));
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
     if s.media_keys {
@@ -530,8 +535,7 @@ fn create_main(app: &AppHandle, st: &St, hidden_start: bool) -> tauri::Result<()
     let boot = match st.lock() {
         Ok(g) => json!({
             "css": theme::css(&g.settings, &g.data_dir),
-            "lyrics": g.settings.lyrics,
-            "dl": g.settings.kasumidl,
+            "opts": page_opts(&g.settings),
             "port": PORT,
         }),
         Err(_) => json!({}),
@@ -555,7 +559,7 @@ fn create_main(app: &AppHandle, st: &St, hidden_start: bool) -> tauri::Result<()
                     let js = format!(
                         "window.__kt && (window.__kt.theme({}), window.__kt.options({}))",
                         json!(theme::css(&g.settings, &g.data_dir)),
-                        json!({ "lyrics": g.settings.lyrics, "dl": g.settings.kasumidl })
+                        page_opts(&g.settings)
                     );
                     let _ = webview.eval(&js);
                 }

@@ -59,6 +59,7 @@ Ensuite, tout se met à jour tout seul : les applis vérifient cette page au lan
 
 - YouTube Music dans sa propre fenêtre, avec des thèmes Kasumi et Béatrix.
 - Paroles synchronisées (LRCLIB), qui suivent le morceau.
+- Volume égal entre les morceaux : les titres trop forts sont adoucis, les trop calmes remontés.
 - Mini-lecteur près de l'horloge : progression fluide, lecture aléatoire, répétition et volume.
 - Discord Rich Presence, touches média et overlay OBS pour les streams.
 - Minuteur de sommeil, historique d'écoute, notifications et progression dans la barre des tâches.

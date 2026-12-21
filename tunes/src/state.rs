@@ -75,6 +75,8 @@ pub struct Settings {
     pub buddy_sound: bool,
     pub buddy_volume: u32,
     pub buddy_corner: String, // br | bl
+    // 1.6 : volume égal entre les morceaux (compresseur dans la page)
+    pub level: bool,
 }
 
 impl Default for Settings {
@@ -105,6 +107,7 @@ impl Default for Settings {
             buddy_sound: false,
             buddy_volume: 50,
             buddy_corner: "br".into(),
+            level: true,
         }
     }
 }
