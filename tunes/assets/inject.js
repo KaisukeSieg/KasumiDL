@@ -98,7 +98,6 @@
   let ramping = false, rampTarget = 0; // fondu de volume en cours (voir rampVolume)
   let lastSet = null, userVolAt = 0, lastVolTrack = ""; // dernier volume réglé par KasumiTunes (voir guardVol)
   function state() {
-    try { learnVolCurve(); } catch (e) {}
     const v = video();
     const md = navigator.mediaSession && navigator.mediaSession.metadata;
     const mp = document.getElementById("movie_player");
@@ -265,23 +264,11 @@
       sl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     } catch (e) {}
   }
-  // YouTube Music ne règle pas le son à la valeur du curseur : il applique une courbe (curseur 50 → son plus bas).
-  // On apprend cette courbe en observant curseur et lecteur au repos, pour que le son pendant un réglage
-  // depuis KasumiTunes soit déjà celui qu'aura YouTube Music à la fin (sinon : saut et décalage).
-  let volK = (() => { try { const k = Number(localStorage.getItem("kt-volk")); return k > 0.3 && k < 5 ? k : 1; } catch (e) { return 1; } })();
-  let volQuietSince = 0;
-  function learnVolCurve() {
-    if (ramping || syncT || performance.now() - volQuietSince < 1500) return;
-    const mp = document.getElementById("movie_player");
-    try { if (!mp || !mp.getVolume || mp.isMuted()) return; } catch (e) { return; }
-    const s = sliderVol(), p = playerVol();
-    if (s === null || s < 8 || s > 92 || !(p > 0.5) || p >= 100) return;
-    const k = Math.log(p / 100) / Math.log(s / 100);
-    if (!isFinite(k) || k < 0.3 || k > 5 || Math.abs(k - volK) < 0.02) return;
-    volK = k;
-    try { localStorage.setItem("kt-volk", k.toFixed(3)); } catch (e) {}
-  }
-  const toPlayer = (s) => (s <= 0 ? 0 : s >= 100 ? 100 : 100 * Math.pow(s / 100, volK));
+  // YouTube Music ne règle pas le son à la valeur du curseur : il applique sa propre courbe, en entiers
+  // (curseur 20 → son 5, curseur 50 → son 20). Table relevée sur YouTube Music (décembre 2026) : un fondu
+  // depuis KasumiTunes finit exactement là où YouTube Music mettra le son, donc plus aucun saut à la fin.
+  const YTM_VOL = [0,0,0,0,0,1,1,1,1,1,2,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,8,8,8,9,9,10,10,11,11,12,12,13,13,14,15,15,16,16,17,18,19,19,20,21,22,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,39,40,41,43,44,45,47,48,50,51,53,55,56,58,60,62,64,66,68,70,72,74,76,79,81,84,86,89,91,94,97,100];
+  const toPlayer = (s) => YTM_VOL[Math.max(0, Math.min(100, Math.round(s)))];
   // Garde-fou : si YouTube Music remet son ancien volume (changement de morceau…) alors que c'est
   // KasumiTunes qui l'a réglé en dernier, on remet la valeur choisie.
   document.addEventListener("pointerdown", (e) => { if (e.target && e.target.closest && e.target.closest("#volume-slider, .volume")) userVolAt = Date.now(); }, true);
@@ -301,7 +288,7 @@
     const done = () => {
       setPlayerVol(to);
       // curseur réglé une fois le geste fini ; YouTube Music applique alors sa courbe, qui donne le même son
-      syncT = setTimeout(() => { syncT = 0; syncSlider(target); volQuietSince = performance.now(); ramping = false; tick(true); }, 150);
+      syncT = setTimeout(() => { syncT = 0; syncSlider(target); ramping = false; tick(true); }, 150);
     };
     if (Math.abs(to - from) < 0.5) { done(); return; }
     const step = (now) => {
