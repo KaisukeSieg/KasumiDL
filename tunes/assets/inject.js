@@ -213,13 +213,16 @@
     const md = navigator.mediaSession && navigator.mediaSession.metadata;
     send("kt-cmd", { cmd: "dislike-scene", title: (md && md.title) || "" });
   }, true);
+  // Paroles : l'heure vient toujours du lecteur YouTube (la page contient parfois plusieurs <video>,
+  // et la première n'est pas forcément celle qui joue : d'où des paroles très décalées).
+  const lyNow = () => ppos(document.getElementById("movie_player"), video());
+  setInterval(() => syncLyrics(lyNow()), 200);
   let hooked = null;
   setInterval(() => {
     const v = video();
     if (v && v !== hooked) {
       hooked = v;
       for (const e of ["play", "pause", "seeked", "loadedmetadata", "ended"]) v.addEventListener(e, () => setTimeout(() => tick(true), 150));
-      v.addEventListener("timeupdate", () => syncLyrics(v.currentTime));
     }
   }, 1500);
 
@@ -388,7 +391,7 @@
   function lyShift(d) {
     const o = Math.round((lyOff() + d) * 10) / 10;
     try { o ? localStorage.setItem(lyKey(), String(o)) : localStorage.removeItem(lyKey()); } catch (e) {}
-    lyShowOff(); current = -2; const v = video(); if (v) syncLyrics(v.currentTime);
+    lyShowOff(); current = -2; syncLyrics(lyNow());
   }
   function renderLyrics() {
     lyShowOff();
@@ -401,8 +404,7 @@
     else if (lyrics.status === "ok") lyrics.synced.forEach((ln) => body.appendChild(el("div", { class: "l", text: ln.text || "♪", onclick: () => cmd("seek", Math.max(0, ln.t + lyOff())) })));
     else if (lyrics.status === "plain") body.appendChild(el("div", { class: "p", text: lyrics.plain }));
     else body.appendChild(el("div", { class: "m", text: "Pas de paroles trouvées pour ce morceau." }));
-    const v = video();
-    if (v) syncLyrics(v.currentTime);
+    syncLyrics(lyNow());
   }
   function syncLyrics(t) {
     if (!panel || panel.hidden || lyrics.status !== "ok" || !body) return;
