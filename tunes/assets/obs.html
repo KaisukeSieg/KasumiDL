@@ -46,7 +46,7 @@ if(q.get("compact")) document.body.classList.add("compact");
 if(q.get("pos") === "right") document.body.classList.add("right");
 const showLyrics = q.get("lyrics") === "1";
 $("#ly").hidden = !showLyrics;
-let T = null, at = 0, lyr = null, lyrKey = "", lastArt = "", pausedSince = 0;
+let T = null, at = 0, lyr = null, lyrKey = "", pausedSince = 0;
 function pos(){ return T ? Math.min(T.duration || 1e9, T.position + (T.playing ? (Date.now() - at) / 1000 : 0)) : 0; }
 function draw(){
   const on = T && T.title && (T.playing || Date.now() - pausedSince < 8000);
@@ -60,6 +60,26 @@ function draw(){
     $("#ly").textContent = line ? "♪ " + line : "";
   }
 }
+// Pochette : on la charge avant de l'afficher. Si elle échoue (réseau, adresse expirée), on tente la miniature
+// de la vidéo, puis on réessaie un peu plus tard au lieu de garder un carré vide jusqu'au morceau suivant.
+let artKey = null, artTimer = 0;
+function loadArt(t, show){
+  const key = t ? t.id + "|" + t.art : "";
+  if(key === artKey) return;
+  artKey = key; clearTimeout(artTimer);
+  const urls = !t ? [] : [t.art, t.id ? "https://i.ytimg.com/vi/" + t.id + "/mqdefault.jpg" : ""].filter((u, i, l) => /^https:/.test(u || "") && l.indexOf(u) === i);
+  if(!urls.length) return show("");
+  let round = 0;
+  const attempt = i => {
+    if(key !== artKey) return; // le morceau a changé entre-temps
+    if(i >= urls.length){ if(round === 0) show(""); artTimer = setTimeout(() => attempt(0), Math.min(30000, 2000 * 2 ** round++)); return; }
+    const im = new Image();
+    im.onload = () => { if(key === artKey) show(urls[i]); };
+    im.onerror = () => attempt(i + 1);
+    im.src = urls[i];
+  };
+  attempt(0);
+}
 async function poll(){
   try{
     const s = await (await fetch("/api/state")).json();
@@ -67,7 +87,7 @@ async function poll(){
     document.documentElement.style.setProperty("--a1", s.a1); document.documentElement.style.setProperty("--a2", s.a2);
     if(T && T.playing && !s.track.playing) pausedSince = Date.now();
     T = s.track; at = Date.now();
-    if(T.art !== lastArt){ lastArt = T.art; $("#art").style.backgroundImage = T.art ? `url("${T.art.replace(/"/g,"")}")` : ""; }
+    loadArt(T, src => { $("#art").style.backgroundImage = src ? `url("${src.replace(/"/g,"")}")` : ""; });
     if(showLyrics && s.lyricsKey && s.lyricsKey !== lyrKey && s.lyricsStatus !== "loading"){ lyrKey = s.lyricsKey; lyr = await (await fetch("/api/lyrics")).json(); }
     draw();
   }catch(e){ T = null; draw(); }

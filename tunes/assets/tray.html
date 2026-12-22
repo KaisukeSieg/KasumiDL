@@ -151,7 +151,7 @@ const I = {
   rep: SVG('<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>'),
 };
 let lastPos = -1;
-let S = null, T = null, at = 0, lyr = null, lyrKey = "", lastArt = "", qOpen = false, qSig = "";
+let S = null, T = null, at = 0, lyr = null, lyrKey = "", qOpen = false, qSig = "";
 
 // ---------------------------------------------------------------- boutons
 $("#prev").onclick = () => cmd("prev");
@@ -342,6 +342,26 @@ function drawQueue(){
   });
   centerQueue();
 }
+// Pochette : on la charge avant de l'afficher. Si elle échoue (réseau, adresse expirée), on tente la miniature
+// de la vidéo, puis on réessaie un peu plus tard au lieu de garder un carré vide jusqu'au morceau suivant.
+let artKey = null, artTimer = 0;
+function loadArt(t, show){
+  const key = t ? t.id + "|" + t.art : "";
+  if(key === artKey) return;
+  artKey = key; clearTimeout(artTimer);
+  const urls = !t ? [] : [t.art, t.id ? "https://i.ytimg.com/vi/" + t.id + "/mqdefault.jpg" : ""].filter((u, i, l) => /^https:/.test(u || "") && l.indexOf(u) === i);
+  if(!urls.length) return show("");
+  let round = 0;
+  const attempt = i => {
+    if(key !== artKey) return; // le morceau a changé entre-temps
+    if(i >= urls.length){ if(round === 0) show(""); artTimer = setTimeout(() => attempt(0), Math.min(30000, 2000 * 2 ** round++)); return; }
+    const im = new Image();
+    im.onload = () => { if(key === artKey) show(urls[i]); };
+    im.onerror = () => attempt(i + 1);
+    im.src = urls[i];
+  };
+  attempt(0);
+}
 async function poll(){
   try{
     S = await (await fetch("/api/state")).json();
@@ -356,7 +376,7 @@ async function poll(){
     if(!T || !nt || np !== lastPos || nt.id !== T.id || nt.playing !== T.playing){ lastPos = np; at = Date.now(); T = nt; }
     else { const keep = at; T = nt; at = keep; }
     qOpen = !!S.expanded;
-    if(T.art !== lastArt){ lastArt = T.art; const u = T.art ? `url("${T.art.replace(/"/g,"")}")` : ""; $("#art").style.backgroundImage = u; $("#bg").style.backgroundImage = u; if(T.art) accentFrom(T.art); else setAcc(null); }
+    loadArt(T, src => { const u = src ? `url("${src.replace(/"/g,"")}")` : ""; $("#art").style.backgroundImage = u; $("#bg").style.backgroundImage = u; if(src) accentFrom(src); else setAcc(null); });
     if(S.lyricsKey && S.lyricsKey !== lyrKey && S.lyricsStatus !== "loading"){ lyrKey = S.lyricsKey; lyr = await (await fetch("/api/lyrics")).json(); }
     if(T.queue_sig !== qSig){ qSig = T.queue_sig; drawQueue(); }
     draw();

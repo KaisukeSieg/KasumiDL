@@ -106,8 +106,12 @@
     if (!id) { const m = location.href.match(/[?&]v=([\w-]{11})/); id = m ? m[1] : ""; }
     if (id && id !== lastVolTrack) { lastVolTrack = id; setTimeout(guardVol, 1500); } // nouveau morceau : le volume est-il resté le nôtre ?
     let art = "";
-    if (md && md.artwork && md.artwork.length) art = md.artwork[md.artwork.length - 1].src || "";
-    if (!art) { const img = $("ytmusic-player-bar .image"); art = img ? img.src || "" : ""; }
+    // pochette : seulement de vraies adresses. Au changement de morceau, YouTube Music met un instant une image
+    // vide (« data:… ») à la place ; dans ce cas on prend la miniature de la vidéo.
+    const web = (u) => (/^\/\//.test(u || "") ? "https:" + u : /^https:\/\//.test(u || "") ? u : "");
+    if (md && md.artwork) for (const a of md.artwork) art = web(a.src) || art; // la dernière est la plus grande
+    if (!art) { const img = $("ytmusic-player-bar .image"); art = img ? web(img.currentSrc || img.src) : ""; }
+    if (!art && id) art = "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg";
     let liked = "INDIFFERENT";
     const lk = $("ytmusic-player-bar ytmusic-like-button-renderer");
     if (lk) liked = lk.getAttribute("like-status") || "INDIFFERENT";
@@ -188,7 +192,7 @@
   function tick(force) {
     const s = state();
     if (!s.title && !s.id) return;
-    const key = JSON.stringify([s.id, s.title, s.artist, s.playing, s.liked, s.volume, s.muted, s.repeat, s.shuffle, s.queue_sig]);
+    const key = JSON.stringify([s.id, s.title, s.artist, s.art, s.playing, s.liked, s.volume, s.muted, s.repeat, s.shuffle, s.queue_sig]);
     const now = Date.now();
     if (force || key !== lastKey || (s.playing && now - lastSent > 2000)) {
       lastKey = key; lastSent = now;
