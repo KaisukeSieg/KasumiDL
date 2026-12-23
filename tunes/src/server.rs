@@ -5,7 +5,10 @@ use crate::state::{CustomTheme, Settings, St, Track};
 use crate::{theme, PORT};
 use serde_json::{json, Value};
 use std::io::Read;
+use std::path::Path;
+use std::sync::Mutex;
 use std::thread;
+use std::time::Duration;
 use tauri::AppHandle;
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
@@ -75,6 +78,69 @@ fn cors() -> [(&'static str, &'static str); 4] {
     ]
 }
 
+// Pochette du morceau en cours, téléchargée une seule fois par l'appli puis gardée en mémoire : le mini-lecteur
+// et l'overlay la prennent ici au lieu de la redemander chacun plusieurs fois à Google.
+// Chaque échec est noté dans pochettes.txt (dossier de données), pour savoir d'où il vient.
+static COVER: Mutex<Option<(String, String, Vec<u8>)>> = Mutex::new(None);
+
+fn cover(st: &St) -> Option<(String, Vec<u8>)> {
+    let (id, art, dir) = {
+        let g = st.lock().ok()?;
+        (g.track.id.clone(), g.track.art.clone(), g.data_dir.clone())
+    };
+    let key = format!("{}|{}", id, art);
+    if let Ok(c) = COVER.lock() {
+        if let Some((k, t, b)) = c.as_ref() {
+            if *k == key {
+                return Some((t.clone(), b.clone()));
+            }
+        }
+    }
+    let mut urls = vec![art];
+    if id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        urls.push(format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", id));
+        urls.push(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", id));
+    }
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(6)).build();
+    for u in urls.iter().filter(|u| u.starts_with("https://")) {
+        match fetch_image(&agent, u) {
+            Ok((t, b)) => {
+                if let Ok(mut c) = COVER.lock() {
+                    *c = Some((key, t.clone(), b.clone()));
+                }
+                return Some((t, b));
+            }
+            Err(e) => note_cover(&dir, &format!("{} : {} -> {}", id, u, e)),
+        }
+    }
+    None
+}
+
+fn fetch_image(agent: &ureq::Agent, url: &str) -> Result<(String, Vec<u8>), String> {
+    let r = agent.get(url).call().map_err(|e| e.to_string())?;
+    let ctype = r.content_type().to_string();
+    if !ctype.starts_with("image/") {
+        return Err(format!("type {}", ctype));
+    }
+    let mut b = Vec::new();
+    r.into_reader().take(8 << 20).read_to_end(&mut b).map_err(|e| e.to_string())?;
+    if b.is_empty() {
+        return Err("image vide".into());
+    }
+    Ok((ctype, b))
+}
+
+fn note_cover(dir: &Path, line: &str) {
+    let f = dir.join("pochettes.txt");
+    let old = std::fs::read_to_string(&f).unwrap_or_default();
+    let mut lines: Vec<&str> = old.lines().collect();
+    if lines.len() > 100 {
+        lines.drain(..lines.len() - 100);
+    }
+    lines.push(line);
+    let _ = std::fs::write(&f, lines.join("\n"));
+}
+
 fn handle(app: AppHandle, st: St, mut req: Request) {
     // protection contre les sites qui viseraient 127.0.0.1 (DNS rebinding)
     let host = header(&req, "Host");
@@ -116,6 +182,10 @@ fn handle(app: AppHandle, st: St, mut req: Request) {
                 };
                 json_resp(req, &v)
             }
+            "/api/art" => match cover(&st) {
+                Some((ctype, b)) => respond(req, 200, &ctype, b, &[]),
+                None => respond(req, 404, "text/plain", b"introuvable".to_vec(), &[]),
+            },
             "/icon.png" => respond(req, 200, "image/png", ICON.to_vec(), &[]),
             "/theme/plage.jpg" => respond(req, 200, "image/jpeg", PLAGE.to_vec(), &[]),
             "/theme/canape.jpg" => respond(req, 200, "image/jpeg", CANAPE.to_vec(), &[]),

@@ -15,7 +15,7 @@ body.right{justify-content:flex-end}
   transition:opacity .6s,transform .6s;position:relative;overflow:hidden}
 .card::before{content:"";position:absolute;inset:0;background:radial-gradient(260px 120px at 0% 0%,color-mix(in srgb,var(--a1) 28%,transparent),transparent 70%),radial-gradient(260px 120px at 100% 100%,color-mix(in srgb,var(--a2) 26%,transparent),transparent 70%);pointer-events:none}
 .card.off{opacity:0;transform:translateY(12px)}
-.art{width:84px;height:84px;border-radius:14px;flex:none;background:#2a1826 center/cover;position:relative;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+.art{width:84px;height:84px;border-radius:14px;flex:none;background:#2a1826 url(/icon.png) center/cover;position:relative;box-shadow:0 6px 18px rgba(0,0,0,.4)}
 .r{min-width:0;flex:1;position:relative}
 .k{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;font-weight:700;background:linear-gradient(90deg,var(--a1),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
 .t{font-weight:750;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
@@ -60,25 +60,45 @@ function draw(){
     $("#ly").textContent = line ? "♪ " + line : "";
   }
 }
-// Pochette : on la charge avant de l'afficher. Si elle échoue (réseau, adresse expirée), on tente la miniature
-// de la vidéo, puis on réessaie un peu plus tard au lieu de garder un carré vide jusqu'au morceau suivant.
-let artKey = null, artTimer = 0;
-function loadArt(t, show){
+// Pochette : l'appli la télécharge (/api/art) et on affiche exactement les octets reçus, sans deuxième demande
+// à Google. En secours, l'adresse directe puis la miniature de la vidéo. Chaque essai a un délai maximum : avant,
+// une image qui ne répondait jamais bloquait tout et le carré restait vide jusqu'au morceau suivant.
+let artKey = null, artTimer = 0, artBlob = "";
+async function localArt(){
+  const r = await fetch("/api/art", {signal: AbortSignal.timeout(20000)});
+  if(!r.ok) throw 0;
+  return URL.createObjectURL(await r.blob());
+}
+function loadImg(src, ms){
+  return new Promise((ok, ko) => {
+    const im = new Image(), t = setTimeout(() => { im.onload = im.onerror = null; ko(); }, ms);
+    im.onload = () => { clearTimeout(t); ok(src); };
+    im.onerror = () => { clearTimeout(t); ko(); };
+    im.src = src;
+  });
+}
+async function loadArt(t, show){
   const key = t ? t.id + "|" + t.art : "";
   if(key === artKey) return;
   artKey = key; clearTimeout(artTimer);
   const urls = !t ? [] : [t.art, t.id ? "https://i.ytimg.com/vi/" + t.id + "/mqdefault.jpg" : ""].filter((u, i, l) => /^https:/.test(u || "") && l.indexOf(u) === i);
   if(!urls.length) return show("");
-  let round = 0;
-  const attempt = i => {
-    if(key !== artKey) return; // le morceau a changé entre-temps
-    if(i >= urls.length){ if(round === 0) show(""); artTimer = setTimeout(() => attempt(0), Math.min(30000, 2000 * 2 ** round++)); return; }
-    const im = new Image();
-    im.onload = () => { if(key === artKey) show(urls[i]); };
-    im.onerror = () => attempt(i + 1);
-    im.src = urls[i];
+  const tries = [() => localArt().then(u => loadImg(u, 5000).catch(() => { URL.revokeObjectURL(u); throw 0; })), ...urls.map(u => () => loadImg(u, 8000))];
+  const round = async n => {
+    for(const f of tries){
+      let src = "";
+      try{ src = await f(); }catch(e){}
+      if(key !== artKey){ if(src.startsWith("blob:")) URL.revokeObjectURL(src); return; } // le morceau a changé entre-temps
+      if(!src) continue;
+      const old = artBlob; artBlob = src.startsWith("blob:") ? src : "";
+      show(src);
+      if(old) setTimeout(() => URL.revokeObjectURL(old), 5000);
+      return;
+    }
+    if(n === 0) show("");
+    artTimer = setTimeout(() => round(n + 1), Math.min(30000, 2000 * 2 ** n));
   };
-  attempt(0);
+  round(0);
 }
 async function poll(){
   try{

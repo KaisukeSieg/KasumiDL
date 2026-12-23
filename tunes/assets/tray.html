@@ -16,7 +16,7 @@ body{font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;col
 .rail{position:absolute;left:9px;top:12px;bottom:12px;width:6px;border-radius:6px;background:var(--acc);box-shadow:0 0 14px color-mix(in srgb,var(--acc) 60%,transparent)}
 .main{position:relative;padding:12px 12px 10px 26px;flex:none}
 .top{display:flex;gap:12px;align-items:flex-start}
-.art{width:66px;height:66px;border-radius:8px;flex:none;background:#20242b center/cover;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.art{width:66px;height:66px;border-radius:8px;flex:none;background:#20242b url(/icon.png) center/cover;box-shadow:0 4px 14px rgba(0,0,0,.45)}
 .info{flex:1;min-width:0;padding-top:2px}
 .t{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .a{color:var(--muted);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
@@ -342,25 +342,45 @@ function drawQueue(){
   });
   centerQueue();
 }
-// Pochette : on la charge avant de l'afficher. Si elle échoue (réseau, adresse expirée), on tente la miniature
-// de la vidéo, puis on réessaie un peu plus tard au lieu de garder un carré vide jusqu'au morceau suivant.
-let artKey = null, artTimer = 0;
-function loadArt(t, show){
+// Pochette : l'appli la télécharge (/api/art) et on affiche exactement les octets reçus, sans deuxième demande
+// à Google. En secours, l'adresse directe puis la miniature de la vidéo. Chaque essai a un délai maximum : avant,
+// une image qui ne répondait jamais bloquait tout et le carré restait vide jusqu'au morceau suivant.
+let artKey = null, artTimer = 0, artBlob = "";
+async function localArt(){
+  const r = await fetch("/api/art", {signal: AbortSignal.timeout(20000)});
+  if(!r.ok) throw 0;
+  return URL.createObjectURL(await r.blob());
+}
+function loadImg(src, ms){
+  return new Promise((ok, ko) => {
+    const im = new Image(), t = setTimeout(() => { im.onload = im.onerror = null; ko(); }, ms);
+    im.onload = () => { clearTimeout(t); ok(src); };
+    im.onerror = () => { clearTimeout(t); ko(); };
+    im.src = src;
+  });
+}
+async function loadArt(t, show){
   const key = t ? t.id + "|" + t.art : "";
   if(key === artKey) return;
   artKey = key; clearTimeout(artTimer);
   const urls = !t ? [] : [t.art, t.id ? "https://i.ytimg.com/vi/" + t.id + "/mqdefault.jpg" : ""].filter((u, i, l) => /^https:/.test(u || "") && l.indexOf(u) === i);
   if(!urls.length) return show("");
-  let round = 0;
-  const attempt = i => {
-    if(key !== artKey) return; // le morceau a changé entre-temps
-    if(i >= urls.length){ if(round === 0) show(""); artTimer = setTimeout(() => attempt(0), Math.min(30000, 2000 * 2 ** round++)); return; }
-    const im = new Image();
-    im.onload = () => { if(key === artKey) show(urls[i]); };
-    im.onerror = () => attempt(i + 1);
-    im.src = urls[i];
+  const tries = [() => localArt().then(u => loadImg(u, 5000).catch(() => { URL.revokeObjectURL(u); throw 0; })), ...urls.map(u => () => loadImg(u, 8000))];
+  const round = async n => {
+    for(const f of tries){
+      let src = "";
+      try{ src = await f(); }catch(e){}
+      if(key !== artKey){ if(src.startsWith("blob:")) URL.revokeObjectURL(src); return; } // le morceau a changé entre-temps
+      if(!src) continue;
+      const old = artBlob; artBlob = src.startsWith("blob:") ? src : "";
+      show(src);
+      if(old) setTimeout(() => URL.revokeObjectURL(old), 5000);
+      return;
+    }
+    if(n === 0) show("");
+    artTimer = setTimeout(() => round(n + 1), Math.min(30000, 2000 * 2 ** n));
   };
-  attempt(0);
+  round(0);
 }
 async function poll(){
   try{
