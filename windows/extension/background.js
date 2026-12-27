@@ -258,8 +258,19 @@ async function checkExt() {
   try {
     const r = await fetch("http://127.0.0.1:47391/api/extversion", { headers: { "X-ClipDL": "1" } });
     const d = await r.json();
-    if (d && d.version && newer(d.version, chrome.runtime.getManifest().version)) chrome.runtime.reload();
+    if (d && d.version && newer(d.version, chrome.runtime.getManifest().version)) {
+      await new Promise((f) => setTimeout(f, 4000)); // KasumiDL vient de démarrer : il finit d'écrire les fichiers
+      chrome.runtime.reload();
+    }
   } catch {}
+}
+// Chrome garde parfois l'ancien script après une mise à jour : la version affichée est la bonne, mais pas le code.
+const CODE = "1.8.1";
+if (CODE !== chrome.runtime.getManifest().version) {
+  chrome.storage.local.get({ relance: 0 }, (v) => {
+    if (Date.now() - v.relance < 120000) return;
+    chrome.storage.local.set({ relance: Date.now() }, () => setTimeout(() => chrome.runtime.reload(), 3000));
+  });
 }
 chrome.runtime.onMessage.addListener((msg) => { if (msg && msg.type === "checkExt") checkExt(); });
 

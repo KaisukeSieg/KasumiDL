@@ -61,14 +61,14 @@
     }
     if (c) vues.add(c);
     meilleur = Math.max(meilleur, rang);
-    if (rang >= 4) {
+    { // toutes les cartes : elles piochent en même temps
       const neuve = [...document.querySelectorAll("#reveal .badge-new")].some(visible);
       dit("carte", rang, { nom: c ? lit($(".cname", c)) : "", serie: c ? lit($(".cser", c)) : "", neuve });
     }
   }
 
   // ---- le reste du site : réserve, doré commun, fusion, évolution, duels
-  let reserveVue = "", reserveA = 0, dore = false, fusion = "", evolution = null, duel = null, fini = null;
+  let objectif = "", reserveVue = "", reserveA = 0, dore = false, fusion = "", evolution = null, duel = null, fini = null;
 
   function autour(t) {
     const pile = $("#pill-stock"), n = pile && /^\s*(\d+)/.exec(lit($("b", pile)));
@@ -79,6 +79,12 @@
         reserveVue = cle; reserveA = t;
         dit("reserve", 0, { stock: +n[1], reste: h ? h[1] * 60 + +h[2] : 0, tous: b ? +b[1] : 5, max: b ? +b[2] : 20, pleine: /max/i.test(s) });
       }
+    }
+    let o = $(".go-tx"), m = null; // objectif commun : « 124 / 20 000 »
+    for (let i = 0; o && i < 4 && !(m = /(\d[\d\s]*)\/\s*(\d[\d\s]*\d)/.exec(lit(o))); i++) o = o.parentElement;
+    if (m) {
+      const cle = net(m[0]);
+      if (cle !== objectif) { objectif = cle; dit("objectif", 0, { fait: +m[1].replace(/\D/g, ""), but: +m[2].replace(/\D/g, "") }); }
     }
     const g = visible($(".go-get"));
     if (g && !dore) dit("dore");
