@@ -68,6 +68,7 @@
   }
 
   // ---- le reste du site : réserve, doré commun, fusion, évolution, duels
+  const dits = {};
   let objectif = "", reserveVue = "", reserveA = 0, dore = false, fusion = "", evolution = null, duel = null, fini = null;
 
   function autour(t) {
@@ -86,6 +87,20 @@
       const cle = net(m[0]);
       if (cle !== objectif) { objectif = cle; dit("objectif", 0, { fait: +m[1].replace(/\D/g, ""), but: +m[2].replace(/\D/g, "") }); }
     }
+    const une = (cle, quoi, plus) => { if (dits[quoi] !== cle) { dits[quoi] = cle; dit(quoi, 0, plus); } };
+    for (const p of document.querySelectorAll(".pk")) { // Booster Mystère : « 4 / 4 aujourd'hui »
+      if (!/myst/i.test(lit($(".pk-badge", p)))) continue;
+      const k = /(\d+)\s*\/\s*(\d+)\s*aujourd/i.exec(lit($(".pk-prog", p)));
+      if (k) une(k[0], "mystere", { fait: +k[1], but: +k[2] });
+    }
+    const vs = $(".bv-q .bv-ql b"); // duels gratuits
+    if (vs) {
+      const r = lit($(".bv-q small")), h = /(\d+):(\d+)/.exec(r), mn = /(\d+)\s*min/.exec(r), x = /\/\s*(\d+)/.exec(($(".bv-q .bv-dt") || document.body).getAttribute("aria-label") || "");
+      une(lit(vs) + /pleine/i.test(r), "duels", { stock: parseInt(lit(vs), 10) || 0, reste: h ? h[1] * 60 + +h[2] : mn ? mn[1] * 60 : 0, max: x ? +x[1] : 10, pleine: /pleine/i.test(r) });
+    }
+    const auj = $(".jo-bonus .jo-days li.now"); // bonus de connexion
+    if (auj && visible(auj)) { const pris = auj.classList.contains("had") || !!$(".jo-bonus .jo-ch.got"); une(new Date().toDateString() + pris, "bonus", { pleine: pris }); }
+
     const g = visible($(".go-get"));
     if (g && !dore) dit("dore");
     dore = g;

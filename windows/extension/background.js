@@ -265,7 +265,7 @@ async function checkExt() {
   } catch {}
 }
 // Chrome garde parfois l'ancien script après une mise à jour : la version affichée est la bonne, mais pas le code.
-const CODE = "1.8.1";
+const CODE = "1.8.2";
 if (CODE !== chrome.runtime.getManifest().version) {
   chrome.storage.local.get({ relance: 0 }, (v) => {
     if (Date.now() - v.relance < 120000) return;
