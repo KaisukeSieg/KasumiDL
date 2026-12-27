@@ -1,6 +1,6 @@
 [package]
 name = "kasumidl-window"
-version = "5.5.12"
+version = "5.5.13"
 description = "Fenêtres natives de KasumiDL (Tauri)"
 edition = "2021"
 publish = false

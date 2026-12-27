@@ -171,7 +171,7 @@ async function captureCfg() {
     const c = await post("/api/extcfg", {});
     capCfg = { ...c, t: Date.now() };
   } catch {
-    capCfg = { capture: false, t: Date.now() };
+    return { capture: false, offline: true, t: 0 }; // pas gardé en mémoire : l'appli peut s'ouvrir juste après
   }
   return capCfg;
 }
@@ -183,24 +183,36 @@ function extOf(name, url) {
   return m ? "." + m[1].toLowerCase() : "";
 }
 
-async function shouldCapture(item) {
+// Raison de laisser ce téléchargement au navigateur ("" = KasumiDL s'en charge)
+async function skipReason(item) {
   const url = item.finalUrl || item.url;
-  if (!/^https?:/i.test(url) || letThrough.has(url) || Date.now() < pauseUntil) return false;
-  if (item.byExtensionId && item.byExtensionId === chrome.runtime.id) return false;
-  if (item.incognito) return false;
+  if (item.byExtensionId && item.byExtensionId === chrome.runtime.id) return "own";
+  if (letThrough.has(url) || letThrough.has(item.url)) return "own";
   const c = await captureCfg();
-  if (!c.capture) return false;
+  if (!c.capture) return c.offline ? "offline" : "off";
+  if (Date.now() < pauseUntil) return "pause";
+  if (item.incognito) return "incognito";
+  if (!/^https?:/i.test(url)) return "blob";
   const skip = (c.skip || "").split(/[\s,;]+/).filter(Boolean).map((e) => (e.startsWith(".") ? e : "." + e));
-  if (skip.includes(extOf(item.filename, url))) return false;
-  if (c.minMB > 0 && item.totalBytes > 0 && item.totalBytes < c.minMB * 1048576) return false;
-  return true;
+  if (skip.includes(extOf(item.filename, url))) return "type";
+  if (c.minMB > 0 && item.totalBytes > 0 && item.totalBytes < c.minMB * 1048576) return "small";
+  return "";
+}
+
+// Le popup affiche le dernier fichier laissé au navigateur, et pourquoi (rien en navigation privée)
+function noteLeft(item, why) {
+  if (["own", "off", "incognito"].includes(why)) return;
+  const name = (item.filename || "").split(/[\\/]/).pop() || "fichier";
+  chrome.storage.session.set({ left: { name, why, t: Date.now() } }).catch(() => {});
 }
 
 chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   (async () => {
-    let handled = false;
+    let handled = false, why = "error";
     try {
-      if (await shouldCapture(item)) {
+      why = await skipReason(item);
+      if (!why) {
+        why = "error";
         const url = item.finalUrl || item.url;
         const name = (item.filename || "").split(/[\\/]/).pop();
         const res = await post("/api/add", {
@@ -215,7 +227,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
         }
       }
     } catch {}
-    if (!handled) suggest();
+    if (!handled) { suggest(); noteLeft(item, why); }
   })();
   return true; // réponse asynchrone
 });
@@ -223,6 +235,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 // popup : « laisser le navigateur télécharger » pendant 2 minutes
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === "capturePause") { pauseUntil = Date.now() + 120000; reply({ ok: true }); }
+  if (msg.type === "captureReset") { capCfg.t = 0; reply({ ok: true }); }
   if (msg.type === "captureState") { captureCfg().then((c) => reply({ ...c, paused: Date.now() < pauseUntil })); return true; }
 });
 

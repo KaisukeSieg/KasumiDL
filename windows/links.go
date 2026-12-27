@@ -28,6 +28,17 @@ func extractURLs(s string) []string {
 	return out
 }
 
+// Adresse d'un téléchargement du navigateur, telle quelle. Les liens signés (Hugging Face, S3, Drive…)
+// dépassent souvent 2048 caractères et peuvent finir par une ponctuation : extractURLs les abîmerait.
+func browserURL(s string) []string {
+	s = strings.TrimSpace(s)
+	p, err := url.Parse(s)
+	if err != nil || p.Host == "" || (p.Scheme != "http" && p.Scheme != "https") {
+		return nil
+	}
+	return []string{s}
+}
+
 func hostOf(u string) string {
 	p, err := url.Parse(u)
 	if err != nil {

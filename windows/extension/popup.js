@@ -170,6 +170,26 @@ async function init() {
     setTimeout(capInfo, 200);
   };
   $("#capPause").onclick = () => chrome.runtime.sendMessage({ type: "capturePause" }, capInfo);
+  // dernier fichier laissé au navigateur, et pourquoi
+  const WHY = {
+    offline: "KasumiDL était fermé", pause: "capture en pause", blob: "fichier fabriqué par la page, sans lien à envoyer",
+    type: "type laissé au navigateur (Paramètres de KasumiDL)", small: "plus petit que la taille minimum", error: "KasumiDL n'a pas répondu à temps",
+  };
+  chrome.storage.session.get("left", ({ left }) => {
+    if (!left || !WHY[left.why]) return;
+    $("#leftRow").hidden = false;
+    $("#leftTxt").textContent = `Laissé au navigateur : ${left.name.length > 40 ? left.name.slice(0, 38) + "…" : left.name} (${WHY[left.why]})`;
+    $("#leftAll").hidden = left.why !== "small";
+  });
+  $("#leftAll").onclick = async () => {
+    try {
+      const r = await fetch(API + "/api/config", { method: "POST", headers: { "X-ClipDL": "1", "Content-Type": "application/json" }, body: JSON.stringify({ captureMinMB: 0 }) });
+      if (!r.ok) throw 0;
+      $("#leftTxt").textContent = "C'est réglé : même les petits fichiers iront dans KasumiDL.";
+      $("#leftAll").hidden = true;
+      chrome.runtime.sendMessage({ type: "captureReset" }, capInfo);
+    } catch { $("#leftTxt").textContent = "KasumiDL ne répond pas : lance l'appli."; }
+  };
   capInfo();
   connect();
 }

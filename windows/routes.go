@@ -108,7 +108,12 @@ func (a *App) routes() http.Handler {
 				a.maybeSetPixiv(c.Value)
 			}
 		}
-		urls := extractURLs(expandBatch(s))
+		var urls []string
+		if format == "file" { // téléchargement du navigateur : l'adresse exacte, sans rien couper ni développer
+			urls = browserURL(s)
+		} else {
+			urls = extractURLs(expandBatch(s))
+		}
 		ao := addOpts{Format: format, Jar: jar}
 		ao.Explicit, _ = b["explicit"].(bool)
 		ao.Queue, _ = b["queue"].(string)
