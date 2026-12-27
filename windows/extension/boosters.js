@@ -67,14 +67,63 @@
     }
   }
 
+  // ---- le reste du site : réserve, doré commun, fusion, évolution, duels
+  let reserveVue = "", reserveA = 0, dore = false, fusion = "", evolution = null, duel = null, fini = null;
+
+  function autour(t) {
+    const pile = $("#pill-stock"), n = pile && /^\s*(\d+)/.exec(lit($("b", pile)));
+    if (n) {
+      const s = lit($("small", pile)), h = /(\d+):(\d+)/.exec(s), b = /toutes les (\d+) min, (\d+) en/.exec(pile.title || "");
+      const cle = n[1] + (h ? "" : s);
+      if (cle !== reserveVue || t - reserveA > 60000) {
+        reserveVue = cle; reserveA = t;
+        dit("reserve", 0, { stock: +n[1], reste: h ? h[1] * 60 + +h[2] : 0, tous: b ? +b[1] : 5, max: b ? +b[2] : 20, pleine: /max/i.test(s) });
+      }
+    }
+    const g = visible($(".go-get"));
+    if (g && !dore) dit("dore");
+    dore = g;
+
+    const res = $("#fuse .fz-res"), nom = res && $(".fz-name", res);
+    if (nom && visible(res)) {
+      if (fusion !== "faite") { fusion = "faite"; dit("fusion", rangDe(lit($(".rar", res))), { nom: ([...nom.childNodes].find((x) => x.nodeType === 3) || {}).data || "", neuve: !!$(".fz-new", nom) }); }
+    } else if (visible($("#fuse .charge"))) {
+      if (fusion !== "encours") { fusion = "encours"; dit("fusionne"); }
+    } else if (fusion === "faite" || !visible($("#fuse"))) fusion = "";
+
+    const evo = $(".evo-ov"), er = evo && $(".evo-res", evo);
+    if (evo && evo !== evolution && er && !er.hidden) { evolution = evo; dit("evolution", 8, { nom: lit($(".evo-b .cname", evo)) }); }
+
+    // duel de boosters (à deux, à trois, arène) puis Duel d'aura
+    const scene = $(".bds-arena,.bch-arena,.b3-arena"), ban = $(".bds-banner.show"), aura = $(".d2-end[data-fin]");
+    if (!ban && !aura) fini = null; // revanche
+    if (!scene) duel = null;
+    if (scene && visible(scene) && scene !== duel) { duel = scene; if (!ban) dit("duel"); }
+    if (ban && ban !== fini && /\b(win|lose|draw)\b/.test(ban.className)) {
+      fini = ban;
+      dit(/\bwin\b/.test(ban.className) ? "gagne" : /\blose\b/.test(ban.className) ? "perdu" : "egal");
+    } else if (aura && aura !== fini) {
+      fini = aura;
+      dit({ gagne: "gagne", perdu: "perdu" }[aura.dataset.fin] || "egal");
+    }
+  }
+
   function regarde() {
     if (document.hidden) return;
     const t = Date.now();
+    autour(t);
     if (visible($("#recap"))) {
       if (phase === "attente" || phase === "ouverture") { phase = "bilan"; finA = t + 800; }
       if (phase === "bilan" && t >= finA) {
         phase = "resume";
-        for (const e of document.querySelectorAll("#recap .acard .ctab")) meilleur = Math.max(meilleur, rangDe(lit(e)));
+        let top = null, haut = meilleur; // ouverture passée d'un coup : la meilleure carte n'a pas encore été annoncée
+        for (const c of document.querySelectorAll("#recap .acard")) {
+          const r = rangDe(lit($(".ctab", c)));
+          if (r > haut) { haut = r; top = c; }
+        }
+        for (const e of document.querySelectorAll("#recap .rr-tiers li span")) haut = Math.max(haut, rangDe(lit(e)));
+        if (haut >= 4 && haut > meilleur) dit("carte", haut, top ? { nom: lit($(".cname", top)), serie: lit($(".cser", top)), neuve: !!$(".badge-new", top.parentElement) } : {});
+        meilleur = haut;
         dit("fin", meilleur);
       }
       return;
