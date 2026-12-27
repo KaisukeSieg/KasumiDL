@@ -234,6 +234,7 @@ type App struct {
 	seen      map[string]bool
 	clients   map[chan []byte]struct{}
 	lastSeen  time.Time
+	finished  int64 // téléchargements finis depuis le lancement (pour les compagnons de bureau)
 	started   time.Time
 	setupBusy bool
 	startup   bool // lancement auto a l'ouverture de session (= reste en arriere-plan)

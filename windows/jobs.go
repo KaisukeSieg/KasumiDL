@@ -410,6 +410,7 @@ func (a *App) finish(j *Job, files []string, errMsg string) {
 	default:
 		j.Status, j.Pct = "done", 100
 		j.Time, j.Old = time.Now().Unix(), false
+		a.finished++
 	}
 	status, title, nFiles, quiet := j.Status, j.Title, len(files), a.uiFocused
 	if (status == "done" && !a.cfg.NotifyDone) || (status == "error" && !a.cfg.NotifyError) {

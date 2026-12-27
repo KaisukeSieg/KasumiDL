@@ -70,6 +70,14 @@ func (a *App) routes() http.Handler {
 	})
 	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "clipdl") })
 	mux.HandleFunc("/api/events", a.handleEvents)
+	// simple compteur, sans titre ni lien : les compagnons de bureau fêtent chaque fin de téléchargement
+	mux.HandleFunc("/api/tally", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		n := a.finished
+		a.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]int64{"done": n})
+	})
 	a.buddyRoutes(mux)
 	mux.HandleFunc("/api/thumb", handleThumb)
 
