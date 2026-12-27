@@ -7,9 +7,34 @@
 
   let phase = "calme", meilleur = 0, vue = 0, signe = 0, finA = 0, minuteur = 0;
 
-  function dit(quoi, rang) {
+  // nom et série imprimés sur la carte dévoilée : le nom est juste sous l'étiquette de rareté, au même
+  // alignement ; la série est plus bas. La pile contient aussi les cartes suivantes : on prend celle du dessus.
+  function lis(txt, rang) {
+    const vus = [];
+    for (const [e, brut] of txt) {
+      const s = brut.replace(/\s+/g, " ").trim();
+      if (e && s.length > 1) { const r = visible(e); if (r && r.left > innerWidth * 0.15 && r.right < innerWidth * 0.85) vus.push({ e, s, r }); }
+    }
+    const neuve = vus.some((v) => net(v.s) === "nouvelle" && v.r.top < innerHeight * 0.5);
+    let choix = null;
+    for (const b of vus) {
+      if (RANGS[net(b.s)] !== rang || b.r.top > innerHeight * 0.5) continue;
+      const col = vus.filter((v) => v !== b && Math.abs(v.r.left - b.r.left) < 34 && v.r.top > b.r.top + 4 && !RANGS[net(v.s)]).sort((x, y) => x.r.top - y.r.top);
+      const nom = col.find((v) => v.r.top < b.r.bottom + 45);
+      if (!nom) continue;
+      const serie = col.find((v) => v.r.top > nom.r.bottom + 60 && v.r.top < b.r.top + innerHeight * 0.5 && !/visuel officiel| · |\d\/\d|glisse/i.test(v.s));
+      const c = { nom: nom.s, serie: serie ? serie.s : "", rang: 1e9, large: nom.r.height };
+      const pile = document.elementsFromPoint((nom.r.left + nom.r.right) / 2, (nom.r.top + nom.r.bottom) / 2);
+      const i = pile.findIndex((x) => x === nom.e || x.contains(nom.e) && x.contains(b.e) && !x.contains(document.querySelector("main,#root,#__next") || document.body));
+      if (i >= 0) c.rang = i;
+      if (!choix || c.rang < choix.rang || c.rang === choix.rang && c.large > choix.large) choix = c;
+    }
+    return choix ? { nom: choix.nom, serie: choix.serie, neuve } : { neuve };
+  }
+
+  function dit(quoi, rang, plus) {
     try {
-      chrome.runtime.sendMessage({ type: "booster", quoi, rang: rang || 0 }, () => void chrome.runtime.lastError);
+      chrome.runtime.sendMessage({ type: "booster", quoi, rang: rang || 0, ...plus }, () => void chrome.runtime.lastError);
     } catch { clearInterval(minuteur); } // extension mise à jour : cette copie ne sert plus
   }
   const visible = (e) => {
@@ -21,7 +46,11 @@
   // textes propres à chaque élément (React coupe « Booster 4 / 5 » en plusieurs morceaux)
   function textes() {
     const m = new Map(), w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n; (n = w.nextNode());) if (n.data.length < 60) m.set(n.parentElement, (m.get(n.parentElement) || "") + n.data);
+    for (let n; (n = w.nextNode());) {
+      if (n.data.length > 59) continue;
+      const deja = m.get(n.parentElement) || "", colle = n.previousSibling && n.previousSibling.nodeType === 3;
+      m.set(n.parentElement, deja + (deja && !colle ? " " : "") + n.data); // « Black<br>Jack » reste en deux mots
+    }
     return m;
   }
 
@@ -29,7 +58,8 @@
     if (document.hidden || !document.body) return;
     const t = Date.now();
     let attente = false, revele = false, encours = false, resume = false, carte = 0, bilan = 0;
-    for (const [e, brut] of textes()) {
+    const txt = textes();
+    for (const [e, brut] of txt) {
       if (!e) continue;
       const s = net(brut);
       if (s.length < 3 || s.length > 45) continue;
@@ -61,7 +91,7 @@
     if (phase === "ouverture" && carte !== vue) {
       vue = carte;
       meilleur = Math.max(meilleur, carte);
-      if (carte >= 4) dit("carte", carte);
+      if (carte >= 4) dit("carte", carte, lis(txt, carte));
     }
     if (phase === "attente" && t - signe > 7000) { phase = "calme"; dit("rien"); }
     if (phase === "ouverture" && t - signe > 2500) { phase = "calme"; dit(meilleur ? "fin" : "rien", meilleur); }
