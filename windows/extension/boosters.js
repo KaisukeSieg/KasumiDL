@@ -1,104 +1,99 @@
 // KasumiDL - Anime Master : regarde passer les boosters et prévient les compagnes de bureau (KasumiBureau).
 // Lecture seule : ce script ne clique sur rien, ne modifie rien et n'envoie rien au site.
 (() => {
-  const RANGS = { "commune": 1, "peu commune": 2, "rare": 3, "epique": 4, "legendaire": 5, "mythique": 6, "manga": 7, "secret": 8, "secrete": 8 };
-  const net = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-  const ici = () => /^anime master\b/i.test(document.title) || /^anime master$/i.test((document.querySelector('meta[property="og:site_name"],meta[name="application-name"]') || {}).content || "");
+  if (!/(^|\.)animemastercard\.cc$/.test(location.hostname)) return;
+  // du plus précis au plus court : « peu commune » avant « commune », « manga signée » avant « manga »
+  const RANGS = [[/signee|signature/, 9], [/manga/, 8], [/secret/, 7], [/mythique/, 6], [/legendaire/, 5], [/epique/, 4], [/peu commune/, 2], [/\brare/, 3], [/commune/, 1]];
+  const net = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const rangDe = (s) => { const t = net(s), r = t && RANGS.find(([m]) => m.test(t)); return r ? r[1] : 0; };
+  const $ = (s, d = document) => d.querySelector(s);
+  const visible = (e) => {
+    if (!e || e.checkVisibility && !e.checkVisibility({ visibilityProperty: true })) return false;
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  // le texte affiché, mots séparés même quand le nom est coupé sur deux lignes
+  const lit = (e) => {
+    if (!e) return "";
+    const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), l = [];
+    for (let n; (n = w.nextNode());) l.push(n.data);
+    return l.join(" ").replace(/\s+/g, " ").trim();
+  };
 
-  let phase = "calme", meilleur = 0, vue = 0, signe = 0, finA = 0, minuteur = 0;
-
-  // nom et série imprimés sur la carte dévoilée : le nom est juste sous l'étiquette de rareté, au même
-  // alignement ; la série est plus bas. La pile contient aussi les cartes suivantes : on prend celle du dessus.
-  function lis(txt, rang) {
-    const vus = [];
-    for (const [e, brut] of txt) {
-      const s = brut.replace(/\s+/g, " ").trim();
-      if (e && s.length > 1) { const r = visible(e); if (r && r.left > innerWidth * 0.15 && r.right < innerWidth * 0.85) vus.push({ e, s, r }); }
-    }
-    const neuve = vus.some((v) => net(v.s) === "nouvelle" && v.r.top < innerHeight * 0.5);
-    let choix = null;
-    for (const b of vus) {
-      if (RANGS[net(b.s)] !== rang || b.r.top > innerHeight * 0.5) continue;
-      const col = vus.filter((v) => v !== b && Math.abs(v.r.left - b.r.left) < 34 && v.r.top > b.r.top + 4 && !RANGS[net(v.s)]).sort((x, y) => x.r.top - y.r.top);
-      const nom = col.find((v) => v.r.top < b.r.bottom + 45);
-      if (!nom) continue;
-      const serie = col.find((v) => v.r.top > nom.r.bottom + 60 && v.r.top < b.r.top + innerHeight * 0.5 && !/visuel officiel| · |\d\/\d|glisse/i.test(v.s));
-      const c = { nom: nom.s, serie: serie ? serie.s : "", rang: 1e9, large: nom.r.height };
-      const pile = document.elementsFromPoint((nom.r.left + nom.r.right) / 2, (nom.r.top + nom.r.bottom) / 2);
-      const i = pile.findIndex((x) => x === nom.e || x.contains(nom.e) && x.contains(b.e) && !x.contains(document.querySelector("main,#root,#__next") || document.body));
-      if (i >= 0) c.rang = i;
-      if (!choix || c.rang < choix.rang || c.rang === choix.rang && c.large > choix.large) choix = c;
-    }
-    return choix ? { nom: choix.nom, serie: choix.serie, neuve } : { neuve };
-  }
+  let phase = "calme", meilleur = 0, finA = 0, sans = 0, vides = 0, minuteur = 0, vues = new WeakSet(), derniere = "";
 
   function dit(quoi, rang, plus) {
     try {
       chrome.runtime.sendMessage({ type: "booster", quoi, rang: rang || 0, ...plus }, () => void chrome.runtime.lastError);
     } catch { clearInterval(minuteur); } // extension mise à jour : cette copie ne sert plus
   }
-  const visible = (e) => {
-    if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
-    const r = e.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth ? r : null;
-  };
 
-  // textes propres à chaque élément (React coupe « Booster 4 / 5 » en plusieurs morceaux)
-  function textes() {
-    const m = new Map(), w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n; (n = w.nextNode());) {
-      if (n.data.length > 59) continue;
-      const deja = m.get(n.parentElement) || "", colle = n.previousSibling && n.previousSibling.nodeType === 3;
-      m.set(n.parentElement, deja + (deja && !colle ? " " : "") + n.data); // « Black<br>Jack » reste en deux mots
+  // la carte du dessus de la pile, face visible
+  function dessus(zone) {
+    const r = zone.getBoundingClientRect(), x = r.left + r.width / 2;
+    for (const q of [0.5, 0.35, 0.65]) {
+      for (const e of document.elementsFromPoint(x, r.top + r.height * q)) {
+        const c = zone.contains(e) && e.closest(".acard");
+        if (c) return c;
+        if (zone.contains(e) && e.closest(".back,.rv-dos")) return null; // encore de dos : on ne gâche pas la surprise
+      }
     }
-    return m;
+    return null;
+  }
+
+  function carte(t) {
+    const zone = $("#r-zone");
+    if (!zone) return;
+    const e = $("#r-info .rar") || $("#r-info"), mot = visible(e) ? net(lit(e)) : "";
+    let rang = rangDe(mot), c = dessus(zone);
+    if (!rang) { // pas (encore) d'étiquette : au bout d'une seconde, on se fie à la carte elle-même
+      derniere = "";
+      vides = vides || t;
+      if (!c || vues.has(c) || t - vides < 1000) return;
+      rang = rangDe(lit($(".ctab", c)));
+      if (!rang) return;
+    } else {
+      vides = 0;
+      if (c && rangDe(lit($(".ctab", c))) !== rang) c = null;
+      if (!c) c = [...zone.querySelectorAll(".acard")].find((x) => !vues.has(x) && visible(x) && rangDe(lit($(".ctab", x))) === rang) || null;
+      if (c ? vues.has(c) : mot === derniere) return;
+      derniere = mot;
+    }
+    if (c) vues.add(c);
+    meilleur = Math.max(meilleur, rang);
+    if (rang >= 4) {
+      const neuve = [...document.querySelectorAll("#reveal .badge-new")].some(visible);
+      dit("carte", rang, { nom: c ? lit($(".cname", c)) : "", serie: c ? lit($(".cser", c)) : "", neuve });
+    }
   }
 
   function regarde() {
-    if (document.hidden || !document.body) return;
+    if (document.hidden) return;
     const t = Date.now();
-    let attente = false, revele = false, encours = false, resume = false, carte = 0, bilan = 0;
-    const txt = textes();
-    for (const [e, brut] of txt) {
-      if (!e) continue;
-      const s = net(brut);
-      if (s.length < 3 || s.length > 45) continue;
-      const m = /^(\d+ )?(.+?)s?$/.exec(s);
-      const rang = m && !/^0+ $/.test(m[1] || "") ? RANGS[m[2]] || 0 : 0;
-      if (rang) {
-        const r = visible(e);
-        if (!r) continue;
-        bilan = Math.max(bilan, rang);
-        // l'étiquette sous la carte dévoilée : au centre, dans la moitié basse. Celle imprimée sur les cartes
-        // est plus haut ; on n'en tient pas compte, la pile contient déjà les suivantes.
-        if (!m[1] && r.top > innerHeight * 0.5 && Math.abs((r.left + r.right) / 2 - innerWidth / 2) < Math.max(70, innerWidth * 0.05)) carte = rang;
-      } else if (/^(reste appuye|maintiens|appuie|touche).* ouvrir/.test(s)) attente = attente || !!visible(e);
-      else if (/^glisse vers le haut/.test(s) || /^booster \d+ ?\/ ?\d+$/.test(s)) revele = revele || !!visible(e);
-      else if (s === "tout passer") encours = encours || !!visible(e);
-      else if (/^\d+ boosters? ouverts?$|^boosters? ouverts?$/.test(s)) resume = resume || !!visible(e);
-    }
-
-    if (resume) {
-      if (phase === "attente" || phase === "ouverture") { phase = "bilan"; finA = t + 600; }
-      if (phase === "bilan" && t >= finA) { phase = "resume"; dit("fin", Math.max(meilleur, bilan)); }
+    if (visible($("#recap"))) {
+      if (phase === "attente" || phase === "ouverture") { phase = "bilan"; finA = t + 800; }
+      if (phase === "bilan" && t >= finA) {
+        phase = "resume";
+        for (const e of document.querySelectorAll("#recap .acard .ctab")) meilleur = Math.max(meilleur, rangDe(lit(e)));
+        dit("fin", meilleur);
+      }
       return;
     }
     if (phase === "resume" || phase === "bilan") phase = "calme";
-
-    if (attente || encours || revele || carte && phase !== "calme") signe = t;
-    if (attente && phase !== "attente") { phase = "attente"; meilleur = 0; vue = 0; dit("attente"); }
-    if (revele && phase !== "ouverture") { phase = "ouverture"; meilleur = 0; vue = 0; dit("ouvre"); }
-    if (phase === "ouverture" && carte !== vue) {
-      vue = carte;
-      meilleur = Math.max(meilleur, carte);
-      if (carte >= 4) dit("carte", carte, lis(txt, carte));
+    if (visible($("#opening"))) {
+      sans = 0;
+      if (phase === "calme") { phase = "attente"; meilleur = 0; vues = new WeakSet(); derniere = ""; vides = 0; dit("attente"); }
+      if (visible($("#reveal"))) {
+        if (phase === "attente") { phase = "ouverture"; dit("ouvre"); }
+        carte(t);
+      }
+      return;
     }
-    if (phase === "attente" && t - signe > 7000) { phase = "calme"; dit("rien"); }
-    if (phase === "ouverture" && t - signe > 2500) { phase = "calme"; dit(meilleur ? "fin" : "rien", meilleur); }
+    if (phase === "calme") return;
+    sans = sans || t;
+    if (t - sans > 1500) { dit(phase === "ouverture" && meilleur ? "fin" : "rien", meilleur); phase = "calme"; sans = 0; }
   }
 
-  let essais = 0;
-  const attends = setInterval(() => { // le titre peut n'arriver qu'une fois l'appli du site chargée
-    if (ici()) { clearInterval(attends); minuteur = setInterval(regarde, 250); } else if (++essais > 8) clearInterval(attends);
-  }, 1000);
+  minuteur = setInterval(regarde, 200);
+  dit("bonjour");
 })();

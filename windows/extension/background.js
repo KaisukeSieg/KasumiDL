@@ -270,3 +270,8 @@ chrome.runtime.onMessage.addListener((msg) => {
 });
 chrome.runtime.onStartup.addListener(checkExt);
 checkExt();
+// KasumiDL vient d'être mis à jour : l'extension s'en aperçoit au prochain chargement de page, plus tard sinon
+let verifie = Date.now();
+chrome.tabs.onUpdated.addListener((id, c) => {
+  if (c.status === "loading" && Date.now() - verifie > 20000) { verifie = Date.now(); checkExt(); }
+});
