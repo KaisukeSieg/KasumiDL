@@ -262,5 +262,11 @@ async function checkExt() {
   } catch {}
 }
 chrome.runtime.onMessage.addListener((msg) => { if (msg && msg.type === "checkExt") checkExt(); });
+
+// Anime Master : raconte l'ouverture des boosters aux compagnes de bureau, si elles sont là
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.type !== "booster") return;
+  fetch("http://127.0.0.1:47393/", { method: "POST", headers: { "X-ClipDL": "1" }, body: JSON.stringify({ quoi: msg.quoi, rang: msg.rang }) }).catch(() => {});
+});
 chrome.runtime.onStartup.addListener(checkExt);
 checkExt();
