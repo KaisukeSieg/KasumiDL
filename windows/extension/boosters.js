@@ -5,7 +5,11 @@
   // du plus précis au plus court : « peu commune » avant « commune », « manga signée » avant « manga »
   const RANGS = [[/signee|signature/, 9], [/manga/, 8], [/secret/, 7], [/mythique/, 6], [/legendaire/, 5], [/epique/, 4], [/peu commune/, 2], [/\brare/, 3], [/commune/, 1]];
   const net = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-  const rangDe = (s) => { const t = net(s), r = t && RANGS.find(([m]) => m.test(t)); return r ? r[1] : 0; };
+  // cartes d'événement, au niveau d'une Mythique : elles ont leur propre étiquette et leurs propres couleurs
+  const genreDe = (s) => (/^(noel|hiver|halloween)\b/.exec(net(s)) || [])[1] || "";
+  const evenement = (s) => { const t = net(s); return t.length > 2 && t.length < 25 && !RANGS.some(([m]) => m.test(t)); };
+  const rangDe = (s) => genreDe(s) ? 6 : rangSimple(s);
+  const rangSimple = (s) => { const t = net(s), r = t && RANGS.find(([m]) => m.test(t)); return r ? r[1] : 0; };
   const $ = (s, d = document) => d.querySelector(s);
   const visible = (e) => {
     if (!e || e.checkVisibility && !e.checkVisibility({ visibilityProperty: true })) return false;
@@ -28,6 +32,8 @@
     } catch { clearInterval(minuteur); } // extension mise à jour : cette copie ne sert plus
   }
 
+  const special = (e) => genreDe(e) ? { genre: genreDe(e), etiquette: e } : evenement(e) ? { genre: "evenement", etiquette: e } : {};
+
   // la carte du dessus de la pile, face visible
   function dessus(zone) {
     const r = zone.getBoundingClientRect(), x = r.left + r.width / 2;
@@ -46,16 +52,20 @@
     if (!zone) return;
     const e = $("#r-info .rar") || $("#r-info"), mot = visible(e) ? net(lit(e)) : "";
     let rang = rangDe(mot), c = dessus(zone);
+    // étiquette inconnue, la même sous la carte et dessus : un nouvel événement
+    if (!rang && c && evenement(mot) && net(lit($(".ctab", c))) === mot.replace(/[^a-z0-9' ]/g, "").trim()) rang = 6;
     if (!rang) { // pas (encore) d'étiquette : au bout d'une seconde, on se fie à la carte elle-même
       derniere = "";
       vides = vides || t;
       if (!c || vues.has(c) || t - vides < 1000) return;
-      rang = rangDe(lit($(".ctab", c)));
+      const e = lit($(".ctab", c));
+      rang = rangDe(e) || (evenement(e) ? 6 : 0);
       if (!rang) return;
     } else {
       vides = 0;
-      if (c && rangDe(lit($(".ctab", c))) !== rang) c = null;
-      if (!c) c = [...zone.querySelectorAll(".acard")].find((x) => !vues.has(x) && visible(x) && rangDe(lit($(".ctab", x))) === rang) || null;
+      const pareil = (x) => { const e = lit($(".ctab", x)); return (rangDe(e) || (evenement(e) ? 6 : 0)) === rang && genreDe(e) === genreDe(mot); };
+      if (c && !pareil(c)) c = null;
+      if (!c) c = [...zone.querySelectorAll(".acard")].find((x) => !vues.has(x) && visible(x) && pareil(x)) || null;
       if (c ? vues.has(c) : mot === derniere) return;
       derniere = mot;
     }
@@ -63,7 +73,7 @@
     meilleur = Math.max(meilleur, rang);
     { // toutes les cartes : elles piochent en même temps
       const neuve = [...document.querySelectorAll("#reveal .badge-new")].some(visible);
-      dit("carte", rang, { nom: c ? lit($(".cname", c)) : "", serie: c ? lit($(".cser", c)) : "", neuve });
+      dit("carte", rang, { nom: c ? lit($(".cname", c)) : "", serie: c ? lit($(".cser", c)) : "", neuve, ...special(c ? lit($(".ctab", c)) : mot) });
     }
   }
 
@@ -107,7 +117,7 @@
 
     const res = $("#fuse .fz-res"), nom = res && $(".fz-name", res);
     if (nom && visible(res)) {
-      if (fusion !== "faite") { fusion = "faite"; dit("fusion", rangDe(lit($(".rar", res))), { nom: ([...nom.childNodes].find((x) => x.nodeType === 3) || {}).data || "", neuve: !!$(".fz-new", nom) }); }
+      if (fusion !== "faite") { fusion = "faite"; dit("fusion", rangDe(lit($(".rar", res))), { ...special(lit($(".rar .rname", res))), nom: ([...nom.childNodes].find((x) => x.nodeType === 3) || {}).data || "", neuve: !!$(".fz-new", nom) }); }
     } else if (visible($("#fuse .charge"))) {
       if (fusion !== "encours") { fusion = "encours"; dit("fusionne"); }
     } else if (fusion === "faite" || !visible($("#fuse"))) fusion = "";
@@ -139,11 +149,11 @@
         phase = "resume";
         let top = null, haut = meilleur; // ouverture passée d'un coup : la meilleure carte n'a pas encore été annoncée
         for (const c of document.querySelectorAll("#recap .acard")) {
-          const r = rangDe(lit($(".ctab", c)));
+          const e = lit($(".ctab", c)), r = rangDe(e) || (evenement(e) ? 6 : 0);
           if (r > haut) { haut = r; top = c; }
         }
         for (const e of document.querySelectorAll("#recap .rr-tiers li span")) haut = Math.max(haut, rangDe(lit(e)));
-        if (haut >= 4 && haut > meilleur) dit("carte", haut, top ? { nom: lit($(".cname", top)), serie: lit($(".cser", top)), neuve: !!$(".badge-new", top.parentElement) } : {});
+        if (haut >= 4 && haut > meilleur) dit("carte", haut, top ? { nom: lit($(".cname", top)), serie: lit($(".cser", top)), neuve: !!$(".badge-new", top.parentElement), ...special(lit($(".ctab", top))) } : {});
         meilleur = haut;
         dit("fin", meilleur);
       }
